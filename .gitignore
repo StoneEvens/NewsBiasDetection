@@ -1,0 +1,50 @@
+# ---------------------------------------------------------------------------
+# Collected data — NEVER commit.
+# The database and exports contain full article text (copyrighted; see README
+# "Keep the text private"). They also grow to several GB at full scale.
+# ---------------------------------------------------------------------------
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+pilot_sample.csv
+pilot_sample.jsonl
+pilot_report.md
+*.jsonl
+data/
+exports/
+reports/
+
+# Logs from long runs on the server (e.g. nohup / tmux output)
+*.log
+nohup.out
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+*.egg-info/
+build/
+dist/
+
+# ---------------------------------------------------------------------------
+# Secrets and local settings (e.g. a file holding your --contact address)
+# ---------------------------------------------------------------------------
+.env
+.env.*
+
+# ---------------------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
