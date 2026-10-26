@@ -1,0 +1,24 @@
+# Words kept in the vocabulary even though they contain a digit or have no Chinese character
+# (vocabulary.drop_digit_words / drop_latin_only in config.yaml). For terms that carry meaning:
+# weapons, diseases, institutions. Dates, counts and money amounts don't belong here.
+# One word per line, lowercase (step 3 lowercases Latin letters). Lines starting with # are
+# ignored. A kept word still needs to pass the frequency limits (min_articles, max_article_share).
+# After editing, rerun 'python run.py embed'.
+#
+# Seeded 2026-10-26 from the January 2026 articles.
+
+# Weapons and military equipment
+f-16
+f-16v
+f-35
+m109a7
+
+# Technology under export control or trade dispute
+h200
+
+# Health
+covid-19
+omega-3
+
+# International groupings
+g7

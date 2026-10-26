@@ -21,7 +21,7 @@ pip install -r requirements.txt
 ```
 
 This also installs the fetcher's requirements, because step 1 imports the fetcher's code.
-Step 3 runs CKIP on the GPU, which needs the CUDA build of PyTorch. If `pip` installed the
+Steps 3 and 4 run on the GPU (CKIP, Qwen3-Embedding), which needs the CUDA build of PyTorch. If `pip` installed the
 CPU build, replace it with the command from [pytorch.org](https://pytorch.org/get-started/locally/)
 for your CUDA version, e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu121`.
 
@@ -34,6 +34,7 @@ Run each step from this folder. Each writes to its own folder in `output/`.
 | 1 | `python run.py load` | `output/01_load/` | Picks the article sample from the fetcher's database |
 | 2 | `python run.py clean` | `output/02_clean/` | Removes bylines and repeated outlet templates, replaces media names |
 | 3 | `python run.py segment` | `output/03_segment/` | Splits the articles into words with CKIP (GPU) |
+| 4 | `python run.py embed` | `output/04_embed/` | Builds the vocabulary, embeds the words and axis poles (Qwen3-Embedding, GPU), makes the axis vectors |
 
 ### Step 1: load
 
@@ -103,6 +104,32 @@ run takes about 5–10 minutes for 3,544 articles on an RTX 3080.
 | `summary.csv` | Per outlet: articles, words, distinct words, words per article, placeholders dropped and repaired |
 | `examples.csv` | Five random articles per outlet: the text and its words separated by ` / ` |
 
+### Step 4: embed
+
+**Vocabulary.** From step 3's words: stopwords are dropped
+(`resources/stopwords/zh_tw_stopwords.txt`, `custom_stopwords.txt`), then words containing a
+digit (dates and counts such as `2026年`, `15日`) and words without a Chinese character (`ai`,
+`trump`; mixed words like `cp值` stay). Words in `resources/stopwords/keep_words.txt` (e.g.
+`f-16`, `covid-19`) are exempt from those two rules. A word must then appear in at least 3
+articles and at most half of them. Articles with fewer than 30 vocabulary words are left out.
+Every limit and rule is a setting in the `vocabulary:` section.
+
+**Vectors.** Every vocabulary word and every axis pole word is embedded with
+`Qwen/Qwen3-Embedding-4B` in bfloat16 on the GPU (about 9.7 GB). The vectors are cached per
+model in `vectors/`, so a rerun embeds only words not seen before. Each axis vector is the mean
+of the right pole's synonym vectors minus the mean of the left pole's, scaled to length 1, so a
+positive score means "closer to the right pole".
+
+| File | Contents |
+|---|---|
+| `vocabulary.csv`, `vocabulary.txt` | The vocabulary: each word, the articles it appears in, its total count |
+| `doc_term.npz`, `docs.csv` | Article × word counts; rows follow `docs.csv` (`doc_id`, `outlet`, `month`, `words`), columns follow `vocabulary.txt`. Input for step 5 |
+| `skipped_articles.csv` | Articles left out as too short |
+| `vectors/<model>/` | The vector cache. Delete it to embed everything again |
+| `axes.csv`, `axis_vectors.npy` | The axes in use and their vectors (rows match). Input for step 5 |
+| `axis_words.csv` | **Review:** for every axis, how similar its two poles are and the 10 vocabulary words furthest toward each end. Shows whether an axis measures what its label says |
+| `outlet_words.csv` | **Review:** words one outlet uses in at least 10% of its articles but other outlets in at most 1%. Usually missed bylines or names: add them to `custom_stopwords.txt` or the cleaning lists |
+
 ## Settings (`config.yaml`)
 
 | Setting | Default | Meaning |
@@ -122,6 +149,18 @@ run takes about 5–10 minutes for 3,544 articles on an RTX 3080.
 | `segmentation.include_title` | `true` | Segment the title together with the text |
 | `segmentation.chunk_size` | `500` | Articles per saved batch |
 | `segmentation.backend` | `ckip` | `whitespace` is only for the tests |
+| `vocabulary.stopword_files` | the two files in `resources/stopwords/` | Words never counted |
+| `vocabulary.keep_words_file` | `resources/stopwords/keep_words.txt` | Words exempt from the digit and Latin-only rules |
+| `vocabulary.drop_digit_words` | `true` | Drop words containing a digit |
+| `vocabulary.drop_latin_only` | `true` | Drop words without a Chinese character |
+| `vocabulary.min_articles` | `3` | A word must appear in at least this many articles |
+| `vocabulary.max_article_share` | `0.5` | ... and in at most this share of all articles |
+| `vocabulary.min_words_per_article` | `30` | Articles with fewer vocabulary words are left out |
+| `embedding.model` | `Qwen/Qwen3-Embedding-4B` | Embedding model; a new model gets its own cache |
+| `embedding.dtype` | `bfloat16` | `bfloat16`, `float16` or `float32` |
+| `embedding.quantization` | `none` | `8bit` if the GPU runs out of memory (needs `bitsandbytes`) |
+| `embedding.batch_size` | `128` | Lower it if the GPU runs out of memory |
+| `embedding.backend` | `sentence_transformers` | `fake` is only for the tests |
 
 ## Project layout
 
@@ -129,7 +168,8 @@ run takes about 5–10 minutes for 3,544 articles on an RTX 3080.
 config.yaml        settings (paths relative to this folder)
 run.py             python run.py <step>
 newsbias/          the code: common.py, axes.py, and one module per step (load.py, clean.py, ...)
-resources/         lists you edit by hand: axes/ (axis files) and cleaning/ (names, bylines, notices)
+resources/         lists you edit by hand: axes/ (axis files), cleaning/ (names, bylines, notices)
+                   and stopwords/ (stopwords, keep-list)
 docs/plans/        the plan behind each step
 tests/             fake data and tests (local only, not in git): python -m pytest tests
 output/            results, one folder per step (not in git: contains article text)
@@ -142,5 +182,6 @@ python -m pytest tests
 ```
 
 The tests build a small fake database (`tests/make_fake_db.py`) that exercises every selection
-rule, made-up articles for each cleaning rule, small articles for segmentation (a whitespace
-splitter stands in for CKIP, so no GPU is needed), and check every axis file in `resources/axes/`. They need the fetcher folder next to this one.
+rule, made-up articles for each cleaning rule, small articles for segmentation and embedding
+(a whitespace splitter stands in for CKIP and fixed random vectors for Qwen3, so no GPU is
+needed), and check every axis file in `resources/axes/`. They need the fetcher folder next to this one.

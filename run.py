@@ -3,6 +3,7 @@
     python run.py load      step 1: pick the article sample from the fetcher's database
     python run.py clean     step 2: remove bylines, repeated templates and media names
     python run.py segment   step 3: split the articles into words (CKIP)
+    python run.py embed     step 4: vocabulary, word vectors and axis vectors (Qwen3-Embedding)
 
 Options:
     --config FILE   settings file (default: config.yaml in this folder)
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from newsbias.common import load_config, log, setup_logging
 
-STEPS = ["load", "clean", "segment"]
+STEPS = ["load", "clean", "segment", "embed"]
 
 
 def main(argv=None):
@@ -38,6 +39,9 @@ def main(argv=None):
     elif a.step == "segment":
         from newsbias.segment import run_segment
         run_segment(cfg)
+    elif a.step == "embed":
+        from newsbias.embed import run_embed
+        run_embed(cfg)
     log.info("=== %s finished in %.1f min ===", a.step, (time.time() - t) / 60)
 
 

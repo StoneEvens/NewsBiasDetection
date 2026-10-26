@@ -32,3 +32,23 @@ segmentation:
   include_title: true    # segment the title and text together (title first)
   chunk_size: 500        # articles per saved batch; an interrupted run continues from here
   examples_per_outlet: 5 # articles per outlet in examples.csv
+
+vocabulary:
+  stopword_files:
+    - "resources/stopwords/zh_tw_stopwords.txt"   # function words, pronouns, reporting verbs
+    - "resources/stopwords/custom_stopwords.txt"  # your own additions
+  keep_words_file: "resources/stopwords/keep_words.txt"   # exempt from the two drop rules below
+  drop_digit_words: true     # drop words containing a digit (dates, counts: 2026年, 15日)
+  drop_latin_only: true      # drop words without a Chinese character (ai, trump); cp值 stays
+  min_articles: 3            # a word must appear in at least this many articles
+  max_article_share: 0.5     # ... and in at most this share of all articles
+  min_words_per_article: 30  # articles with fewer vocabulary words are left out
+
+embedding:
+  backend: sentence_transformers   # sentence_transformers | fake (tests only)
+  model: "Qwen/Qwen3-Embedding-4B"
+  dtype: bfloat16          # bfloat16 (native format; RTX 30xx and newer) | float16 | float32
+  quantization: none       # none | 8bit (needs bitsandbytes; if the GPU runs out of memory)
+  device: cuda
+  batch_size: 128          # lower it if the GPU runs out of memory
+  max_length: 32           # words and short phrases only
