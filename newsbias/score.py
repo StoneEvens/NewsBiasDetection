@@ -1,0 +1,106 @@
+"""Step 5 (python run.py score): bias and intensity of every article on every axis.
+
+FrameAxis microframe scores (Kwak et al. 2021). For article d, axis a, and the article's
+vocabulary words w with counts f(w):
+
+    s(w, a)         = cos(vector(w), axis vector a)                  word score, -1 .. +1
+    bias(d, a)      = sum_w f(w) s(w, a) / sum_w f(w)                 weighted mean word score
+    mu(a)           = mean over all articles of bias(d, a)            corpus baseline
+    intensity(d, a) = sum_w f(w) (s(w, a) - mu(a))^2 / sum_w f(w)     spread around the baseline
+
+Positive bias = the article's words lean toward the axis's right pole. The baseline mu counts
+every article once, as in the old program. Computed for all articles at once with sparse
+matrix products; no GPU (step 4's cached vectors are used).
+
+Output (output/05_score/):
+    bias.npy, intensity.npy   article x axis scores; rows follow docs.csv, columns axes.csv
+    docs.csv, axes.csv        row and column labels (copied from step 4)
+    corpus_mean.npy           mu for every axis
+    word_scores.npy           s(w, a), vocabulary word x axis (rows follow
+                              04_embed/vocabulary.txt), for step 6's word contributions
+    axis_summary.csv          per axis: mean, spread, lowest and highest bias and intensity
+    info.json                 model, axis file and checksum, vocabulary size, article count
+"""
+import hashlib
+import json
+import shutil
+
+import numpy as np
+import pandas as pd
+
+from .common import log
+from .embed import load_vectors
+from .vocab import load_vocabulary
+
+AXIS_CHUNK = 64
+
+
+def word_axis_scores(W, A):
+    """s(w, a) for unit word vectors W (words x dims) and unit axis vectors A (axes x dims)."""
+    return (W @ A.T).astype(np.float32)
+
+
+def bias_intensity(F, S):
+    """(bias, intensity, mu) for count matrix F (articles x words) and word scores S."""
+    n = np.asarray(F.sum(axis=1)).ravel().astype(np.float64)
+    if (n == 0).any():
+        raise ValueError("an article has no vocabulary words")
+    B = np.empty((F.shape[0], S.shape[1]), dtype=np.float32)
+    I = np.empty_like(B)
+    mu = np.empty(S.shape[1], dtype=np.float64)
+    for j in range(0, S.shape[1], AXIS_CHUNK):
+        Sc = S[:, j:j + AXIS_CHUNK].astype(np.float64)
+        b = np.asarray(F @ Sc) / n[:, None]
+        q = np.asarray(F @ (Sc * Sc)) / n[:, None]
+        m = b.mean(axis=0)
+        B[:, j:j + AXIS_CHUNK] = b
+        # = sum f (s - m)^2 / n; rounding can leave -1e-12 where the true value is 0
+        I[:, j:j + AXIS_CHUNK] = np.maximum(q - 2.0 * m * b + m * m, 0.0)
+        mu[j:j + AXIS_CHUNK] = m
+    return B, I, mu
+
+
+def run_score(cfg):
+    src = cfg.step_dir("embed")
+    if not (src / "axis_vectors.npy").exists():
+        raise RuntimeError("No axis vectors yet. Run 'python run.py embed' first.")
+    vocab, F, docs = load_vocabulary(cfg)
+    A = np.load(src / "axis_vectors.npy")
+    axes = pd.read_csv(src / "axes.csv", dtype=str, encoding="utf-8-sig").fillna("")
+    if len(axes) != A.shape[0]:
+        raise RuntimeError("axes.csv and axis_vectors.npy disagree; rerun 'python run.py embed'")
+    log.info("Scoring %d articles x %d axes (vocabulary %d words)", F.shape[0], len(axes), len(vocab))
+
+    S = word_axis_scores(load_vectors(cfg, vocab), A)
+    B, I, mu = bias_intensity(F, S)
+    for name, M in (("bias", B), ("intensity", I)):
+        if not np.isfinite(M).all():
+            raise RuntimeError(f"{name} has missing or infinite values")
+
+    out = cfg.step_dir("score")
+    np.save(out / "bias.npy", B)
+    np.save(out / "intensity.npy", I)
+    np.save(out / "corpus_mean.npy", mu)
+    np.save(out / "word_scores.npy", S)
+    shutil.copyfile(src / "docs.csv", out / "docs.csv")
+    shutil.copyfile(src / "axes.csv", out / "axes.csv")
+
+    summary = pd.DataFrame({
+        "axis_id": axes["axis_id"], "left": axes["left"], "right": axes["right"],
+        "bias_mean": B.mean(0), "bias_sd": B.std(0, ddof=1), "bias_min": B.min(0), "bias_max": B.max(0),
+        "intensity_mean": I.mean(0), "intensity_sd": I.std(0, ddof=1),
+        "intensity_min": I.min(0), "intensity_max": I.max(0)})
+    summary.round(5).to_csv(out / "axis_summary.csv", index=False, encoding="utf-8-sig")
+
+    axis_file = cfg.path((cfg.get("axes") or {}).get("file", "resources/axes/axes_zh.csv"))
+    e = cfg.get("embedding") or {}
+    info = {"embedding_model": e.get("model"), "embedding_dtype": e.get("dtype"),
+            "embedding_backend": e.get("backend"), "axis_file": str(axis_file.relative_to(cfg.base_dir))
+            if axis_file.is_relative_to(cfg.base_dir) else str(axis_file),
+            "axis_file_md5": hashlib.md5(axis_file.read_bytes()).hexdigest() if axis_file.exists() else None,
+            "articles": int(F.shape[0]), "axes": int(len(axes)), "vocabulary": int(len(vocab))}
+    (out / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False), encoding="utf-8")
+    log.info("Bias: median spread across articles %.4f; intensity: median %.4f", float(np.median(B.std(0))),
+             float(np.median(I.mean(0))))
+    log.info("Saved scores to %s", out)
+    return B, I, mu

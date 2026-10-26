@@ -35,6 +35,7 @@ Run each step from this folder. Each writes to its own folder in `output/`.
 | 2 | `python run.py clean` | `output/02_clean/` | Removes bylines and repeated outlet templates, replaces media names |
 | 3 | `python run.py segment` | `output/03_segment/` | Splits the articles into words with CKIP (GPU) |
 | 4 | `python run.py embed` | `output/04_embed/` | Builds the vocabulary, embeds the words and axis poles (Qwen3-Embedding, GPU), makes the axis vectors |
+| 5 | `python run.py score` | `output/05_score/` | Bias and intensity of every article on every axis |
 
 ### Step 1: load
 
@@ -129,6 +130,29 @@ positive score means "closer to the right pole".
 | `axes.csv`, `axis_vectors.npy` | The axes in use and their vectors (rows match). Input for step 5 |
 | `axis_words.csv` | **Review:** for every axis, how similar its two poles are and the 10 vocabulary words furthest toward each end. Shows whether an axis measures what its label says |
 | `outlet_words.csv` | **Review:** words one outlet uses in at least 10% of its articles but other outlets in at most 1%. Usually missed bylines or names: add them to `custom_stopwords.txt` or the cleaning lists |
+
+### Step 5: score
+
+FrameAxis microframe scores (Kwak et al. 2021) for every article on every axis. With word
+score s(w, a) = cosine of the word's vector and the axis vector, and f(w) the word's count in
+the article:
+
+- **bias** = sum f(w)·s(w, a) / sum f(w): the article's average word score. Positive = its
+  words lean toward the axis's right pole.
+- **intensity** = sum f(w)·(s(w, a) − μ(a))² / sum f(w): how strongly its words lean, either
+  way, around the corpus baseline μ(a) = the mean bias of all articles.
+
+Scores are raw cosine values (small numbers); step 6 puts them on a comparable scale. No GPU
+needed; the step takes seconds.
+
+| File | Contents |
+|---|---|
+| `bias.npy`, `intensity.npy` | Article × axis scores; rows follow `docs.csv`, columns follow `axes.csv`. Input for step 6 |
+| `docs.csv`, `axes.csv` | Row and column labels |
+| `corpus_mean.npy` | μ for every axis |
+| `word_scores.npy` | s(w, a) for every vocabulary word (rows follow `04_embed/vocabulary.txt`) and axis |
+| `axis_summary.csv` | Per axis: mean, spread, lowest and highest bias and intensity |
+| `info.json` | What produced the scores: model, axis file and checksum, vocabulary size, article count |
 
 ## Settings (`config.yaml`)
 

@@ -4,6 +4,7 @@
     python run.py clean     step 2: remove bylines, repeated templates and media names
     python run.py segment   step 3: split the articles into words (CKIP)
     python run.py embed     step 4: vocabulary, word vectors and axis vectors (Qwen3-Embedding)
+    python run.py score     step 5: bias and intensity of every article on every axis
 
 Options:
     --config FILE   settings file (default: config.yaml in this folder)
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from newsbias.common import load_config, log, setup_logging
 
-STEPS = ["load", "clean", "segment", "embed"]
+STEPS = ["load", "clean", "segment", "embed", "score"]
 
 
 def main(argv=None):
@@ -42,6 +43,9 @@ def main(argv=None):
     elif a.step == "embed":
         from newsbias.embed import run_embed
         run_embed(cfg)
+    elif a.step == "score":
+        from newsbias.score import run_score
+        run_score(cfg)
     log.info("=== %s finished in %.1f min ===", a.step, (time.time() - t) / 60)
 
 

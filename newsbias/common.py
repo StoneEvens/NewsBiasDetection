@@ -16,6 +16,7 @@ STEP_DIRS = {
     "clean": "02_clean",
     "segment": "03_segment",
     "embed": "04_embed",
+    "score": "05_score",
 }
 
 
