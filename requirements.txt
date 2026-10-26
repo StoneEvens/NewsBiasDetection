@@ -1,0 +1,8 @@
+# This project
+pandas>=2.0
+pyyaml>=6.0
+pytest>=7          # only for the tests in tests/
+
+# The fetcher's code is imported to pick the sample (steps: load), so its requirements are
+# needed too. The path is relative to this file.
+-r ../NewsBiasDetection/requirements.txt

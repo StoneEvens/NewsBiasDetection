@@ -1,0 +1,14 @@
+# NewsBiasDetectionProgram settings. Paths are relative to this file.
+# The fetcher folder (NewsBiasDetection) sits next to this one.
+
+fetcher:
+  dir: "../NewsBiasDetection"                    # its code decides which articles are usable
+  database: "../NewsBiasDetection/news.sqlite"   # opened read-only
+
+output_dir: "output"     # each step writes to its own numbered folder in here
+
+axes:
+  file: "axes/axes_zh.csv"   # any file in axes/ with the same columns (see axes/README.md)
+
+load:
+  months: null           # "2026-01", "2026-01..2026-03", or null for every month collected

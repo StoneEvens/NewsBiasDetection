@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------
+# Results - NEVER commit. output/ holds the article text (copyrighted) and every
+# step's results; everything in it can be rebuilt with run.py.
+# ---------------------------------------------------------------------------
+output/
+output_*/
+
+# Tests and their fake data stay local
+tests/
+
+# Article data anywhere else
+*.sqlite
+*.sqlite-journal
+*.db
+*.jsonl
+*.jsonl.gz
+*.npy
+*.npz
+
+# Logs
+*.log
+
+# Excel's lock files while a result is open
+~$*
+
+# Downloaded models, in case HF_HOME points into the project
+.cache/
+hf_cache/
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Secrets and local settings
+.env
+.env.*
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

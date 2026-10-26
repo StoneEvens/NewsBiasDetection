@@ -1,0 +1,37 @@
+"""NewsBiasDetectionProgram: run one step of the analysis.
+
+    python run.py load      step 1: pick the article sample from the fetcher's database
+
+Options:
+    --config FILE   settings file (default: config.yaml in this folder)
+
+Each step writes to its own folder in output/ (see README.md). The plan behind each step is
+in docs/plans/.
+"""
+import argparse
+import sys
+import time
+from pathlib import Path
+
+from newsbias.common import load_config, log, setup_logging
+
+STEPS = ["load"]
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("step", choices=STEPS)
+    p.add_argument("--config", default=str(Path(__file__).with_name("config.yaml")))
+    a = p.parse_args(argv)
+    setup_logging()
+    cfg = load_config(a.config)
+    t = time.time()
+    log.info("=== %s ===", a.step)
+    if a.step == "load":
+        from newsbias.load import run_load
+        run_load(cfg)
+    log.info("=== %s finished in %.1f min ===", a.step, (time.time() - t) / 60)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
