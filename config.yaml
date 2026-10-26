@@ -23,3 +23,12 @@ cleaning:
   template_min_chinese_chars: 12
   template_min_articles: 5
   examples_per_outlet: 5   # articles per outlet in examples.csv (before/after)
+
+segmentation:
+  backend: ckip          # ckip | whitespace (tests only)
+  model: bert-base       # CKIP model: bert-base (most accurate) | albert-base | albert-tiny (fastest)
+  device: 0              # GPU index; -1 = CPU (much slower)
+  batch_size: 32         # lower it if the GPU runs out of memory
+  include_title: true    # segment the title and text together (title first)
+  chunk_size: 500        # articles per saved batch; an interrupted run continues from here
+  examples_per_outlet: 5 # articles per outlet in examples.csv

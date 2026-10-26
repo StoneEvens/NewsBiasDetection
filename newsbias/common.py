@@ -14,6 +14,7 @@ log = logging.getLogger("newsbias")
 STEP_DIRS = {
     "load": "01_load",
     "clean": "02_clean",
+    "segment": "03_segment",
 }
 
 

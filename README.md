@@ -21,6 +21,9 @@ pip install -r requirements.txt
 ```
 
 This also installs the fetcher's requirements, because step 1 imports the fetcher's code.
+Step 3 runs CKIP on the GPU, which needs the CUDA build of PyTorch. If `pip` installed the
+CPU build, replace it with the command from [pytorch.org](https://pytorch.org/get-started/locally/)
+for your CUDA version, e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu121`.
 
 ## Steps
 
@@ -30,6 +33,7 @@ Run each step from this folder. Each writes to its own folder in `output/`.
 |---|---|---|---|
 | 1 | `python run.py load` | `output/01_load/` | Picks the article sample from the fetcher's database |
 | 2 | `python run.py clean` | `output/02_clean/` | Removes bylines and repeated outlet templates, replaces media names |
+| 3 | `python run.py segment` | `output/03_segment/` | Splits the articles into words with CKIP (GPU) |
 
 ### Step 1: load
 
@@ -77,6 +81,28 @@ setting, run `clean` again and every step after it.
 | `template_usage.csv` | Per outlet: how many articles carry each notice type (crisis hotline, investment risk, ...) |
 | `examples.csv` | Five random articles per outlet, title and text before and after |
 
+### Step 3: segment
+
+Splits every cleaned article (title and text together, title first) into words with CKIP
+(`ckiplab/bert-base-chinese-ws`, CKIP Lab, Academia Sinica). Then the words are tidied: the
+placeholder `outletname` is dropped (repaired first when CKIP glued it to a symbol or number,
+or split it), Latin letters are lowercased, and only words with a Chinese character or a Latin
+letter are kept, so punctuation and bare numbers go. Single-character words stay. Stopwords
+and rare words are handled in step 4.
+
+**Reruns are cheap.** Each article's CKIP output is cached under a fingerprint of the exact
+text given to CKIP and the model. A rerun segments only new articles and articles whose cleaned
+text changed (e.g. after editing a cleaning list); a model change segments everything. The
+cache is saved every 500 articles, so an interrupted run continues where it stopped. The first
+run takes about 5–10 minutes for 3,544 articles on an RTX 3080.
+
+| File | Contents |
+|---|---|
+| `articles.jsonl.gz` | One line per article: `doc_id`, `outlet`, `month`, `tokens` (the word list). Input for the next step |
+| `cache/` | Stored CKIP output with fingerprints. Delete it to force a full rerun |
+| `summary.csv` | Per outlet: articles, words, distinct words, words per article, placeholders dropped and repaired |
+| `examples.csv` | Five random articles per outlet: the text and its words separated by ` / ` |
+
 ## Settings (`config.yaml`)
 
 | Setting | Default | Meaning |
@@ -90,6 +116,12 @@ setting, run `clean` again and every step after it.
 | `cleaning.template_min_chinese_chars` | `12` | Fewest Chinese characters in a passage counted as repeated template text |
 | `cleaning.template_min_articles` | `5` | In how many articles of one outlet a passage must appear |
 | `cleaning.examples_per_outlet` | `5` | Articles per outlet in `examples.csv` |
+| `segmentation.model` | `bert-base` | CKIP model: `bert-base` (most accurate), `albert-base`, `albert-tiny` (fastest) |
+| `segmentation.device` | `0` | GPU index; `-1` runs on the CPU (much slower) |
+| `segmentation.batch_size` | `32` | Lower it if the GPU runs out of memory |
+| `segmentation.include_title` | `true` | Segment the title together with the text |
+| `segmentation.chunk_size` | `500` | Articles per saved batch |
+| `segmentation.backend` | `ckip` | `whitespace` is only for the tests |
 
 ## Project layout
 
@@ -110,4 +142,5 @@ python -m pytest tests
 ```
 
 The tests build a small fake database (`tests/make_fake_db.py`) that exercises every selection
-rule, made-up articles for each cleaning rule, and check every axis file in `resources/axes/`. They need the fetcher folder next to this one.
+rule, made-up articles for each cleaning rule, small articles for segmentation (a whitespace
+splitter stands in for CKIP, so no GPU is needed), and check every axis file in `resources/axes/`. They need the fetcher folder next to this one.

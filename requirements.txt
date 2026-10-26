@@ -1,6 +1,8 @@
 # This project
 pandas>=2.0
 pyyaml>=6.0
+ckip-transformers>=0.3.4   # word segmentation (step 3)
+torch>=2.0                 # used by CKIP; install the CUDA build for the GPU, see README
 pytest>=7          # only for the tests in tests/
 
 # The fetcher's code is imported to pick the sample (steps: load), so its requirements are
