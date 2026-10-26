@@ -29,6 +29,7 @@ Run each step from this folder. Each writes to its own folder in `output/`.
 | # | Command | Output folder | What it does |
 |---|---|---|---|
 | 1 | `python run.py load` | `output/01_load/` | Picks the article sample from the fetcher's database |
+| 2 | `python run.py clean` | `output/02_clean/` | Removes bylines and repeated outlet templates, replaces media names |
 
 ### Step 1: load
 
@@ -44,6 +45,38 @@ then run this step again.
 | `articles_meta.csv` | The same without the text, to open in Excel |
 | `summary.csv` | Per outlet and month: the run used, articles sampled, kept, and left out per reason (`dropped_too_short`, `dropped_no_title`, `dropped_not_chinese`, `dropped_taigi`) |
 
+### Step 2: clean
+
+Removes text that comes from the outlet's page rather than its reporting, because it contains
+exactly the words the axes measure (暴力, 風險, 傷害, 自由 ...). On the plain text, before word
+segmentation, for every article in this order:
+
+1. **Normalize**: Unicode NFKC (full-width letters and brackets become half-width), URLs
+   removed, spaces collapsed.
+2. **Bylines, datelines, photo credits, and page notices** (reprint notices, outlet
+   reminders such as 三立新聞網提醒您, hotline lines, audio-player labels): every match of a
+   pattern in `resources/cleaning/byline_patterns.tsv` is deleted. This is text that
+   differs in every article, so the template rule can't catch it.
+3. **Repeated templates**: a passage with at least 12 Chinese characters that appears in at
+   least 5 articles of the **same outlet** is deleted (both numbers are settings). Latin
+   letters, digits and punctuation don't count toward the length, so a name gloss such as
+   `美國總統川普(Donald Trump)` is not mistaken for a template. Passages shared across outlets,
+   such as quotes, are kept.
+4. **Media names** in `resources/cleaning/media_names.txt` become the placeholder word
+   `outletname`, which the segmentation step drops, so names never reach the analysis.
+
+Titles get steps 1 and 4 only. Deleted text becomes a space. After changing a list or a
+setting, run `clean` again and every step after it.
+
+| File | Contents |
+|---|---|
+| `articles.jsonl.gz` | Step 1's fields with the cleaned `title` and `text` (`n_chars` = cleaned length, `n_chars_raw` = before). Input for the next step |
+| `summary.csv` | Per outlet: characters before and after, share removed as bylines and as templates, articles with templates, names replaced |
+| `byline_matches.csv` | Per pattern and outlet: matches and up to five examples. Check new patterns here |
+| `template_passages.csv` | Per outlet: each removed passage, in how many articles, and its notice types. **Review this file** |
+| `template_usage.csv` | Per outlet: how many articles carry each notice type (crisis hotline, investment risk, ...) |
+| `examples.csv` | Five random articles per outlet, title and text before and after |
+
 ## Settings (`config.yaml`)
 
 | Setting | Default | Meaning |
@@ -51,16 +84,20 @@ then run this step again.
 | `fetcher.dir` | `../NewsBiasDetection` | The fetcher's folder; its code decides which articles are usable |
 | `fetcher.database` | `../NewsBiasDetection/news.sqlite` | Its database, opened read-only |
 | `output_dir` | `output` | Where results go. Use another folder (e.g. `output_politics`) to keep an experiment separate |
-| `axes.file` | `axes/axes_zh.csv` | The axis set; see [`axes/README.md`](axes/README.md) |
+| `axes.file` | `resources/axes/axes_zh.csv` | The axis set; see [`resources/axes/README.md`](resources/axes/README.md) |
 | `load.months` | `null` (all) | `"2026-01"` or `"2026-01..2026-03"` |
+| `cleaning.media_names_file`, `byline_patterns_file`, `notice_types_file` | files in `resources/cleaning/` | The lists used by step 2; each file explains its format at the top |
+| `cleaning.template_min_chinese_chars` | `12` | Fewest Chinese characters in a passage counted as repeated template text |
+| `cleaning.template_min_articles` | `5` | In how many articles of one outlet a passage must appear |
+| `cleaning.examples_per_outlet` | `5` | Articles per outlet in `examples.csv` |
 
 ## Project layout
 
 ```
 config.yaml        settings (paths relative to this folder)
 run.py             python run.py <step>
-newsbias/          the code: common.py, axes.py, and one module per step (load.py, ...)
-axes/              axis files and their list (README.md)
+newsbias/          the code: common.py, axes.py, and one module per step (load.py, clean.py, ...)
+resources/         lists you edit by hand: axes/ (axis files) and cleaning/ (names, bylines, notices)
 docs/plans/        the plan behind each step
 tests/             fake data and tests (local only, not in git): python -m pytest tests
 output/            results, one folder per step (not in git: contains article text)
@@ -73,4 +110,4 @@ python -m pytest tests
 ```
 
 The tests build a small fake database (`tests/make_fake_db.py`) that exercises every selection
-rule, and check every axis file in `axes/`. They need the fetcher folder next to this one.
+rule, made-up articles for each cleaning rule, and check every axis file in `resources/axes/`. They need the fetcher folder next to this one.

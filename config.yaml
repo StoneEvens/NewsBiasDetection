@@ -8,7 +8,18 @@ fetcher:
 output_dir: "output"     # each step writes to its own numbered folder in here
 
 axes:
-  file: "axes/axes_zh.csv"   # any file in axes/ with the same columns (see axes/README.md)
+  file: "resources/axes/axes_zh.csv"   # any file in resources/axes/ (see its README.md)
 
 load:
   months: null           # "2026-01", "2026-01..2026-03", or null for every month collected
+
+cleaning:
+  media_names_file: "resources/cleaning/media_names.txt"       # replaced by "outletname"
+  byline_patterns_file: "resources/cleaning/byline_patterns.tsv"
+  notice_types_file: "resources/cleaning/notice_types.tsv"     # labels for removed templates
+  # "Repeated" template text: a passage with at least template_min_chinese_chars Chinese
+  # characters (Latin letters, digits and punctuation don't count) that appears in at least
+  # template_min_articles articles of the same outlet.
+  template_min_chinese_chars: 12
+  template_min_articles: 5
+  examples_per_outlet: 5   # articles per outlet in examples.csv (before/after)

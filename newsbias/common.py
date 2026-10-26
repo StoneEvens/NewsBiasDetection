@@ -13,6 +13,7 @@ log = logging.getLogger("newsbias")
 # their plans are built (see docs/plans/).
 STEP_DIRS = {
     "load": "01_load",
+    "clean": "02_clean",
 }
 
 

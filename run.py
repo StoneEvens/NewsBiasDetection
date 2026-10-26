@@ -1,6 +1,7 @@
 """NewsBiasDetectionProgram: run one step of the analysis.
 
     python run.py load      step 1: pick the article sample from the fetcher's database
+    python run.py clean     step 2: remove bylines, repeated templates and media names
 
 Options:
     --config FILE   settings file (default: config.yaml in this folder)
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from newsbias.common import load_config, log, setup_logging
 
-STEPS = ["load"]
+STEPS = ["load", "clean"]
 
 
 def main(argv=None):
@@ -30,6 +31,9 @@ def main(argv=None):
     if a.step == "load":
         from newsbias.load import run_load
         run_load(cfg)
+    elif a.step == "clean":
+        from newsbias.clean import run_clean
+        run_clean(cfg)
     log.info("=== %s finished in %.1f min ===", a.step, (time.time() - t) / 60)
 
 

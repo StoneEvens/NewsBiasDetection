@@ -1,0 +1,20 @@
+# Notice types for template passages (output/02_clean/template_passages.csv, template_usage.csv).
+# Each removed template passage is matched against these patterns (spaces removed first);
+# a passage can match several types. Unmatched passages are counted as "other_template".
+# DRAFT from the January 2026 data - review and adjust; this grouping is a methodological choice.
+# type<TAB>regular expression
+presumption_of_innocence	推定為?無罪|未經判決確定
+violence_abuse	拒絕暴力|暴力行為|家庭暴力|性騷擾|性暴力|兒虐|受虐|身體自主權|被害人隱私|二度傷害
+bullying	霸凌
+suicide_prevention	珍惜生命|安心專線|自殺防治|生命線|張老師|找到出路
+drugs	拒絕毒品|毒品
+drunk_driving	禁止酒駕|飲酒過量
+investment_risk	投資.{0,6}風險|審慎評估|自行負責|有賺有賠
+folk_belief	民俗說法|迷信
+opinion_disclaimer	不代表本.{0,4}立場|言論不代表|投書|投稿|來稿
+copyright	版權|著作權|不得轉載|勿轉載|未經授權|非經授權|授權自|授權轉載
+donation	贊助
+promotion	下載app|訂閱|youtube|點我|中獎|粉絲團
+byline_credit	記者|綜合報導|綜合外電|翻攝|下同|資料照|示意圖|編譯|專電
+comment_widget	留言|搶頭香
+market_stub	外匯市場|開盤價|收盤|最高元|最低元

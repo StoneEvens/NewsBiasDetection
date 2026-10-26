@@ -1,7 +1,8 @@
 # Plan 1: project skeleton and loading articles
 
-Status: done (approved and built 2026-10-26). Copy of the plan in the roadmap doc
-"NewsBiasDetectionProgram Roadmap"; the doc is the master copy.
+Status: done (approved and built 2026-10-26). This file is the record of the plan; the
+roadmap doc "NewsBiasDetectionProgram Roadmap" only holds the plan being worked on.
+Later change: Plan 2 moved `axes/` to `resources/axes/`.
 
 Creates the empty project structure and step 1, which picks the article sample from the
 fetcher's database. Nothing after loading (cleaning, CKIP, axes) is in this plan.

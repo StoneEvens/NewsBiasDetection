@@ -1,0 +1,63 @@
+# Media names, replaced by the placeholder word "outletname" in the article text BEFORE word
+# segmentation (step 2, python run.py clean), so CKIP can't split them into real words
+# (自由財經 -> 自由 + 財經, 鏡週刊 -> 鏡 + 週刊, 聯合新聞網 -> 聯合 + 新聞網). The placeholder is
+# dropped after segmentation (step 3), so names never reach the analysis.
+#
+# One name per line, matched case-insensitively. Longer names are matched first.
+# Lines starting with "re:" are regular expressions, for names that also occur inside ordinary
+# words (如日中天, 三立方公尺, 高中時/國中時期).
+
+# Central News Agency
+中央社
+中央通訊社
+# CTiNews / China Times group
+re:(?<!日)中天(?!下)
+中天新聞網
+中天電視
+中國時報
+中時新聞網
+中時電子報
+工商時報
+旺報
+# SETN
+re:三立(?!方)
+三立新聞網
+setn
+# Liberty Times
+自由時報
+自由電子報
+自由財經
+自由開講
+自由娛樂
+自由體育
+自由健康網
+自由評論網
+ltn
+# UDN
+聯合報
+聯合新聞網
+經濟日報
+udn
+# PTS
+公視
+公共電視
+# ETtoday
+ettoday
+東森
+新聞雲
+# TVBS
+tvbs
+# Other outlets that the eight cite
+民視
+華視
+台視
+中視
+鏡週刊
+鏡新聞
+壹蘋
+蘋果日報
+風傳媒
+新頭殼
+今周刊
+商業周刊
+天下雜誌

@@ -1,6 +1,6 @@
 # Axis files
 
-Every axis set the project can use lives in this folder. `config.yaml` picks one with
+Every axis set the project can use lives in this folder (`resources/axes/`). `config.yaml` picks one with
 `axes.file`; to try another set, add its file here, list it below, and change that setting.
 
 ## Format
