@@ -140,31 +140,21 @@ def compact_cache(cache_dir, cache):
 
 
 # ------------------------------------------------------------------------------- step ----
-def run_segment(cfg, segmenter=None):
-    """Returns {"reused": n, "segmented": n}. `segmenter` is for tests."""
-    src = cfg.step_dir("clean") / "articles.jsonl.gz"
-    if not src.exists():
-        raise RuntimeError("No cleaned articles yet. Run 'python run.py clean' first.")
-    s = cfg.get("segmentation") or {}
-    include_title = bool(s.get("include_title", True))
-    chunk = int(s.get("chunk_size", 500))
-    model = model_id(s)
-
-    out = cfg.step_dir("segment")
-    cache_dir = out / "cache"
-    cache_dir.mkdir(exist_ok=True)
-    articles = list(read_jsonl_gz(src))
-    texts = [ckip_input(a, include_title) for a in articles]
+def segment_cached(texts, scfg, cache_dir, segmenter=None):
+    """Segment texts with CKIP, using and extending the cache in cache_dir.
+    Returns (fingerprints, cache, number reused, number segmented now). Also used by step 6."""
+    chunk = int(scfg.get("chunk_size", 500))
+    model = model_id(scfg)
+    cache_dir.mkdir(parents=True, exist_ok=True)
     keys = [fingerprint(model, t) for t in texts]
     cache = read_cache(cache_dir)
     missing = {k for k in keys if k not in cache}
     todo = sorted({k: t for k, t in zip(keys, texts) if k in missing}.items())
     reused = sum(k not in missing for k in keys)
     log.info("%d articles: %d reused from the cache, %d to segment with %s",
-             len(articles), reused, len(todo), model)
-
+             len(texts), reused, len(todo), model)
     if todo:
-        seg = segmenter or Segmenter(s)
+        seg = segmenter or Segmenter(scfg)
         t0, n_chunk = time.time(), len(list(cache_dir.glob("chunk_*.jsonl.gz")))
         for start in range(0, len(todo), chunk):
             part = todo[start:start + chunk]
@@ -176,6 +166,21 @@ def run_segment(cfg, segmenter=None):
             done = min(start + chunk, len(todo))
             log.info("Segmented %d/%d (%.1f min)", done, len(todo), (time.time() - t0) / 60)
         compact_cache(cache_dir, cache)
+    return keys, cache, reused, len(todo)
+
+
+def run_segment(cfg, segmenter=None):
+    """Returns {"reused": n, "segmented": n}. `segmenter` is for tests."""
+    src = cfg.step_dir("clean") / "articles.jsonl.gz"
+    if not src.exists():
+        raise RuntimeError("No cleaned articles yet. Run 'python run.py clean' first.")
+    s = cfg.get("segmentation") or {}
+    include_title = bool(s.get("include_title", True))
+
+    out = cfg.step_dir("segment")
+    articles = list(read_jsonl_gz(src))
+    texts = [ckip_input(a, include_title) for a in articles]
+    keys, cache, reused, n_new = segment_cached(texts, s, out / "cache", segmenter)
 
     stats = defaultdict(Counter)
     vocab = defaultdict(set)
@@ -211,4 +216,4 @@ def run_segment(cfg, segmenter=None):
         log.info("%-8s %6d words, %5d distinct, %5.1f per article", r.outlet, r.words,
                  r.distinct_words, r.words_per_article)
     log.info("Saved %d segmented articles to %s", len(records), out)
-    return {"reused": reused, "segmented": len(todo)}
+    return {"reused": reused, "segmented": n_new}

@@ -40,23 +40,27 @@ def word_axis_scores(W, A):
     return (W @ A.T).astype(np.float32)
 
 
-def bias_intensity(F, S):
-    """(bias, intensity, mu) for count matrix F (articles x words) and word scores S."""
+def bias_intensity(F, S, mu=None):
+    """(bias, intensity, mu) for count matrix F (articles x words) and word scores S. mu is the
+    baseline per axis; None = the mean bias of these articles (step 5). Step 6 passes step 5's
+    mu so other articles are scored on the same scale."""
     n = np.asarray(F.sum(axis=1)).ravel().astype(np.float64)
     if (n == 0).any():
         raise ValueError("an article has no vocabulary words")
     B = np.empty((F.shape[0], S.shape[1]), dtype=np.float32)
     I = np.empty_like(B)
-    mu = np.empty(S.shape[1], dtype=np.float64)
+    fixed = mu is not None
+    mu = np.asarray(mu, dtype=np.float64).copy() if fixed else np.empty(S.shape[1], dtype=np.float64)
     for j in range(0, S.shape[1], AXIS_CHUNK):
         Sc = S[:, j:j + AXIS_CHUNK].astype(np.float64)
         b = np.asarray(F @ Sc) / n[:, None]
         q = np.asarray(F @ (Sc * Sc)) / n[:, None]
-        m = b.mean(axis=0)
+        m = mu[j:j + AXIS_CHUNK] if fixed else b.mean(axis=0)
         B[:, j:j + AXIS_CHUNK] = b
         # = sum f (s - m)^2 / n; rounding can leave -1e-12 where the true value is 0
         I[:, j:j + AXIS_CHUNK] = np.maximum(q - 2.0 * m * b + m * m, 0.0)
-        mu[j:j + AXIS_CHUNK] = m
+        if not fixed:
+            mu[j:j + AXIS_CHUNK] = m
     return B, I, mu
 
 

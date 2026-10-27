@@ -5,6 +5,7 @@
     python run.py segment   step 3: split the articles into words (CKIP)
     python run.py embed     step 4: vocabulary, word vectors and axis vectors (Qwen3-Embedding)
     python run.py score     step 5: bias and intensity of every article on every axis
+    python run.py cook      step 6: score the Cook et al. labelled articles on the same scale
 
 Options:
     --config FILE   settings file (default: config.yaml in this folder)
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from newsbias.common import load_config, log, setup_logging
 
-STEPS = ["load", "clean", "segment", "embed", "score"]
+STEPS = ["load", "clean", "segment", "embed", "score", "cook"]
 
 
 def main(argv=None):
@@ -46,6 +47,9 @@ def main(argv=None):
     elif a.step == "score":
         from newsbias.score import run_score
         run_score(cfg)
+    elif a.step == "cook":
+        from newsbias.cook import run_cook
+        run_cook(cfg)
     log.info("=== %s finished in %.1f min ===", a.step, (time.time() - t) / 60)
 
 

@@ -1,0 +1,16 @@
+# Outlet names for the links of the Cook et al. framing dataset (step 6, python run.py cook).
+# Columns: part of the link's host <TAB> outlet name. The first line whose host part occurs
+# in the link's host wins. Hosts not listed keep their full host name as the outlet.
+chinadaily	chinadaily
+news.cn	xinhua
+ntdtv	ntd
+epochtimes	epochtimes
+voachinese	voa
+thepaper	thepaper
+dw.com	dw
+nytimes	nyt
+reuters	reuters
+bbc	bbc
+rfi.fr	rfi
+rfa.org	rfa
+chinadigitaltimes	cdt

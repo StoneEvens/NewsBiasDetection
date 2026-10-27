@@ -70,10 +70,10 @@ def read_patterns(path, flags=0):
     return out
 
 
-def name_regex(path):
-    """One regex for every media name; "re:" lines are regular expressions."""
+def name_regex(*paths):
+    """One regex for every media name in the given files; "re:" lines are regular expressions."""
     parts = []
-    for e in (line.strip() for line in _lines(path)):
+    for e in (line.strip() for path in paths for line in _lines(path)):
         if e.startswith("re:"):
             parts.append(e[3:])
         elif e.isascii():   # Latin names must not match inside Latin words ("pts" in "concepts")

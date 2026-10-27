@@ -46,3 +46,6 @@ env/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Cook et al. articles (fetched text, copyrighted)
+data/

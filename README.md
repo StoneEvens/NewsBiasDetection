@@ -36,6 +36,7 @@ Run each step from this folder. Each writes to its own folder in `output/`.
 | 3 | `python run.py segment` | `output/03_segment/` | Splits the articles into words with CKIP (GPU) |
 | 4 | `python run.py embed` | `output/04_embed/` | Builds the vocabulary, embeds the words and axis poles (Qwen3-Embedding, GPU), makes the axis vectors |
 | 5 | `python run.py score` | `output/05_score/` | Bias and intensity of every article on every axis |
+| 6 | `python run.py cook` | `output/06_cook/` | Scores the Cook et al. labelled articles on the same scale as ours (CKIP, GPU) |
 
 ### Step 1: load
 
@@ -142,8 +143,7 @@ the article:
 - **intensity** = sum f(w)·(s(w, a) − μ(a))² / sum f(w): how strongly its words lean, either
   way, around the corpus baseline μ(a) = the mean bias of all articles.
 
-Scores are raw cosine values (small numbers); step 6 puts them on a comparable scale. No GPU
-needed; the step takes seconds.
+Scores are raw cosine values (small numbers). No GPU needed; the step takes seconds.
 
 | File | Contents |
 |---|---|
@@ -153,6 +153,33 @@ needed; the step takes seconds.
 | `word_scores.npy` | s(w, a) for every vocabulary word (rows follow `04_embed/vocabulary.txt`) and axis |
 | `axis_summary.csv` | Per axis: mean, spread, lowest and highest bias and intensity |
 | `info.json` | What produced the scores: model, axis file and checksum, vocabulary size, article count |
+
+### Step 6: cook
+
+Scores the labelled articles of the Cook et al. (2025) Chinese news framing dataset
+([`resources/framing/`](resources/framing/README.md): 353 links, 14 frames) so that steps 8-9
+can learn frame signatures from them and apply them to our articles. Both sets must be scored
+identically, so this step runs steps 2-5 on the Cook articles with our results wherever the
+scale is set: step 2's cleaning lists plus two lists for the Cook outlets
+(`resources/cleaning/media_names_cook.txt`, `byline_patterns_cook.tsv`, used here only), step
+3's CKIP model and cache, **our vocabulary** from step 4 (words only the Cook articles use,
+often mainland usage such as 特朗普, 芯片, 報道, are left out), and step 5's word scores and
+**corpus mean μ**. The fetched text comes from `data/cook/framing_articles.sqlite` (never
+committed; `tools/fetch_framing_dataset.py` fetches or retries links). A link whose text repeats
+an earlier link's is removed. Needs the GPU for CKIP (about a minute).
+
+| File | Contents |
+|---|---|
+| `bias.npy`, `intensity.npy` | Article × axis scores; rows follow `docs.csv`, columns `axes.csv`. Input for step 8 |
+| `docs.csv` | Per article: link, outlet, split, year, converted from Simplified, frames, vocabulary words, all words |
+| `labels.csv` | The 14 frames as 0/1 columns, rows as `docs.csv` |
+| `skipped_articles.csv` | Every dataset link not scored, and why (not fetched, page too short, duplicate, too few words) |
+| `articles.jsonl.gz` | Cleaned title and text and the words |
+| `cleaning_report.csv`, `byline_matches.csv`, `template_passages.csv`, `examples.csv` | As in step 2, for the Cook outlets. **Review** `byline_matches.csv` after editing the lists |
+| `coverage.csv` | Per outlet (Cook and ours): share of all words and of content words in the vocabulary |
+| `missing_words.csv` | The Cook content words most often left out, with how many of our articles use them |
+| `axis_shift.csv` | Per axis: Cook mean minus our mean, in our standard deviations, and the ratio of spreads. A shift across all axes in one direction would point to a scale problem |
+| `info.json` | What produced the scores, articles per frame |
 
 ## Settings (`config.yaml`)
 
@@ -185,6 +212,11 @@ needed; the step takes seconds.
 | `embedding.quantization` | `none` | `8bit` if the GPU runs out of memory (needs `bitsandbytes`) |
 | `embedding.batch_size` | `128` | Lower it if the GPU runs out of memory |
 | `embedding.backend` | `sentence_transformers` | `fake` is only for the tests |
+| `cook.dataset_file` | `resources/framing/chinese_news_framing_dataset.csv` | Links and frame labels |
+| `cook.database` | `data/cook/framing_articles.sqlite` | The fetched Cook articles |
+| `cook.outlets_file` | `resources/framing/outlets.tsv` | Link host → outlet name |
+| `cook.media_names_file`, `byline_patterns_file` | files in `resources/cleaning/` | Extra lists for the Cook outlets only |
+| `cook.examples_per_outlet` | `3` | Articles per outlet in `examples.csv` |
 
 ## Project layout
 
@@ -192,9 +224,11 @@ needed; the step takes seconds.
 config.yaml        settings (paths relative to this folder)
 run.py             python run.py <step>
 newsbias/          the code: common.py, axes.py, and one module per step (load.py, clean.py, ...)
-resources/         lists you edit by hand: axes/ (axis files), cleaning/ (names, bylines, notices)
-                   and stopwords/ (stopwords, keep-list)
-docs/plans/        the plan behind each step
+resources/         lists you edit by hand: axes/ (axis files), cleaning/ (names, bylines, notices),
+                   stopwords/ (stopwords, keep-list) and framing/ (the Cook et al. dataset)
+tools/             fetch_framing_dataset.py: fetches the Cook et al. articles
+data/              the fetched Cook et al. articles (not in git: copyrighted text)
+docs/plans/        the plan behind each step; docs/notes/ pilots and other records
 tests/             fake data and tests (local only, not in git): python -m pytest tests
 output/            results, one folder per step (not in git: contains article text)
 ```

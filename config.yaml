@@ -52,3 +52,14 @@ embedding:
   device: cuda
   batch_size: 128          # lower it if the GPU runs out of memory
   max_length: 32           # words and short phrases only
+
+cook:
+  # Step 6: the labelled articles of the Cook et al. (2025) framing dataset, scored with OUR
+  # vocabulary, word scores and corpus mean (steps 4-5), so they are on the same scale.
+  dataset_file: "resources/framing/chinese_news_framing_dataset.csv"   # links and frame labels
+  database: "data/cook/framing_articles.sqlite"    # fetched text (tools/fetch_framing_dataset.py)
+  outlets_file: "resources/framing/outlets.tsv"    # link host -> outlet name
+  # Used for the Cook articles only, on top of the cleaning section's lists:
+  media_names_file: "resources/cleaning/media_names_cook.txt"
+  byline_patterns_file: "resources/cleaning/byline_patterns_cook.tsv"
+  examples_per_outlet: 3   # articles per outlet in examples.csv
