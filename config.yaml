@@ -63,3 +63,28 @@ cook:
   media_names_file: "resources/cleaning/media_names_cook.txt"
   byline_patterns_file: "resources/cleaning/byline_patterns_cook.tsv"
   examples_per_outlet: 3   # articles per outlet in examples.csv
+
+topics:
+  # Step 7: one topic per article from one shared list, for our articles and the Cook ones,
+  # chosen by a local language model in LM Studio (start its server first).
+  file: "resources/topics/topics.tsv"              # the list; descriptions are the prompt
+  section_map_file: "resources/topics/section_map.tsv"   # sections naming a topic (check only)
+  backend: lmstudio        # lmstudio | fake (tests only)
+  api: native              # native: LM Studio's /api/v1/chat with thinking off in every request,
+                           # so it stays off when LM Studio reloads the model (needs LM Studio 0.4+)
+                           # openai: /v1/chat/completions, answer forced to the list, but thinking
+                           # follows the loaded model's settings
+  concurrency: 9           # requests kept open at once: LM Studio runs 3 (its concurrent
+                           # predictions) and 3 wait inside LM Studio, so when the running ones
+                           # finish together, the next ones start without a round trip
+  context_length: null     # null = as loaded in LM Studio (give it ~2,000 tokens per concurrent
+                           # request, e.g. 8192 for 3); a number asks LM Studio for that context
+  base_url: "http://localhost:1234/v1"
+  model: "qwen/qwen3.5-9b"   # as LM Studio lists it; may stay empty when only one chat model is loaded
+  chars: 800               # characters of the cleaned text shown after the title
+  max_tokens: 100          # room for the answer, {"topic": "..."} (raise it if think is true)
+  think: false             # false = no thinking before answering (faster)
+  timeout: 120             # seconds to wait for one answer
+  merge: {}                # topics folded into others afterwards, no relabelling, e.g.
+                           # {cross_strait: politics}
+  check_per_topic: 10      # articles per topic and set in check_sample.csv

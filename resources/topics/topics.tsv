@@ -1,0 +1,31 @@
+# The shared topic list for step 7 (python run.py topics): one topic per article, for our
+# articles and the Cook et al. articles alike. Topics are by SUBJECT, not place: an article on
+# the US election is politics, whoever wrote it.
+#
+# Columns: topic id <TAB> description <TAB> group. The description is what the language model
+# reads, so it is in Chinese and states the tie-break rules. The topics are ATOMIC (one plain
+# subject each); the group column puts each into one of 12 coarse groups for analysis
+# (decided 2026-10-29, see docs/plans/07_topics.md). Lines starting with # are ignored.
+# Changing a description or adding a topic relabels every article on the next run (the cached
+# answers are keyed by the prompt); changing a GROUP needs no relabelling, nor does
+# topics.merge in config.yaml.
+politics	政治與政府：文章主軸是某一國家或地區「內部」的政治運作，例如選舉、政黨、國會與立法、政府施政與預算、官員人事；中國與香港的內政也歸此類。國防與交通建設另有專屬主題。	politics
+defence_military	國防與軍事：台灣的國軍、國防政策、軍購與國防預算、軍事演訓與裝備。共軍對台的軍事壓力歸 cross_strait；其他國家的軍事與戰爭歸 international。	politics
+cross_strait	兩岸關係：文章主軸是「中國與台灣之間」的關係，例如共軍對台活動與台海安全、兩岸交流、北京對台灣的言論或政策、台灣的對中政策。中國與其他國家的關係不屬此類。	cross_strait
+international	國際關係與衝突：國與國之間的外交、戰爭、制裁、國際組織，包括中國與其他國家的關係，以及美國與台灣的關係（例如對台軍售）。	international
+economy	經濟與產業：企業、金融、股市、貿易、就業、物價與景氣。	economy
+transport_infrastructure	交通與公共建設：捷運、鐵路、公路、機場、大眾運輸政策與票價、都市更新與公共工程。交通事故歸 disasters_accidents。	economy
+crime_justice	犯罪與司法：刑案、詐騙、警方調查、檢察與法院審判。	society_law
+society	社會議題：人權與社會運動、勞工、社會福利、性別與家庭、人口與世代等社會現象。	society_law
+health	健康與醫療：疾病、疫情、疫苗、醫療制度、食品安全。	health
+science_technology	科學與科技：科學研究、科技發展與人工智慧（以企業營運為主軸者歸 economy）。	science_environment
+environment_energy	環境與能源：氣候變遷、污染、生態保育、能源政策與電力。	science_environment
+weather	天氣：天氣預報、寒流、降雨、氣溫與天象（造成災情者歸 disasters_accidents）。	science_environment
+culture_arts	文化與藝術：文化活動與文化政策、藝術、文學、文化資產。	culture_religion_education
+religion	宗教：宗教團體、信仰活動、宗教政策與宗教自由。	culture_religion_education
+education	教育：學校、升學與考試、教育政策、學生與教師。	culture_religion_education
+disasters_accidents	災害與意外：天災、火災、交通事故與其他意外。	disasters_accidents
+sports	體育：運動比賽、運動員與體育政策。	sports
+entertainment	娛樂：影視、名人、音樂、綜藝。	entertainment_lifestyle
+lifestyle	生活：旅遊、美食、消費、命理星座、心靈勵志與生活小知識。	entertainment_lifestyle
+other	不屬於以上任何主題。	other

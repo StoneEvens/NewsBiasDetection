@@ -6,6 +6,7 @@ torch>=2.0                 # used by CKIP and Qwen3; install the CUDA build for 
 scipy>=1.10                # article x word count matrix (step 4)
 sentence-transformers>=3.0 # word vectors (step 4)
 transformers>=4.51         # 4.51+ is needed for Qwen3 models
+requests>=2.28              # talks to LM Studio (step 7)
 pytest>=7          # only for the tests in tests/
 
 # The fetcher's code is imported to pick the sample (steps: load), so its requirements are

@@ -18,6 +18,7 @@ STEP_DIRS = {
     "embed": "04_embed",
     "score": "05_score",
     "cook": "06_cook",
+    "topics": "07_topics",
 }
 
 

@@ -37,6 +37,7 @@ Run each step from this folder. Each writes to its own folder in `output/`.
 | 4 | `python run.py embed` | `output/04_embed/` | Builds the vocabulary, embeds the words and axis poles (Qwen3-Embedding, GPU), makes the axis vectors |
 | 5 | `python run.py score` | `output/05_score/` | Bias and intensity of every article on every axis |
 | 6 | `python run.py cook` | `output/06_cook/` | Scores the Cook et al. labelled articles on the same scale as ours (CKIP, GPU) |
+| 7 | `python run.py topics` | `output/07_topics/` | One topic per article for both sets, from a local language model in LM Studio |
 
 ### Step 1: load
 
@@ -181,6 +182,39 @@ an earlier link's is removed. Needs the GPU for CKIP (about a minute).
 | `axis_shift.csv` | Per axis: Cook mean minus our mean, in our standard deviations, and the ratio of spreads. A shift across all axes in one direction would point to a scale problem |
 | `info.json` | What produced the scores, articles per frame |
 
+### Step 7: topics
+
+Gives every article, ours and the Cook et al. ones, one topic from one shared list
+([`resources/topics/topics.tsv`](resources/topics/topics.tsv)): 20 **atomic** topics (one plain
+subject each), each in one of 12 **groups** for analysis (the file's third column). Topics are
+by subject, not place; the descriptions, which the model reads, carry the tie-break rules
+(politics / defence_military / cross_strait / international). A local language model in LM
+Studio reads the title and the first 800 characters of the cleaned text and answers with one
+topic, thinking off, temperature 0.
+
+- **Before running:** load the model in LM Studio with its *default* load settings set (context
+  about 8,192, concurrent predictions 3), so a reload after a crash keeps them; start the local
+  server; close GPU-hungry programs (a browser can push a 10 GB card over the edge).
+- `python run.py topics --limit 5` tries 5 articles first.
+- Answers are cached per article and prompt: a rerun only asks for new or changed articles.
+  Changing a description relabels everything (about 30 minutes for 3,818 articles); changing a
+  group or `topics.merge` relabels nothing.
+- Requests run in parallel (`topics.concurrency`, 6 is a good value with 3 slots in LM Studio).
+  If LM Studio's engine crashes, all requests pause and one checks every 10 s until the model
+  answers again; nothing is lost.
+- A made-up topic ("education_lifestyle") is asked again with the list of allowed codes; an
+  abbreviation that clearly means one topic ("education") is accepted.
+
+| File | Contents |
+|---|---|
+| `topics.csv` | Per article: set (ours, cook), link, outlet, section, `topic`, `group`, the model's own answer, scored. Input for steps 8–10 |
+| `summary.csv`, `summary_groups.csv` | Articles per topic / group and set |
+| `frames_by_topic.csv`, `frames_by_group.csv` | Cook articles: frame × topic / group counts |
+| `section_agreement.csv` | Ours: outlet section × group; agreement is scored on subject sections only (健康, 體育, 財經 ...), place sections (國際, 大陸, 兩岸) are shown |
+| `check_sample.csv` | The hand check (10 per topic and set). **Kept with your marks** when the step runs again: marks stay where the group is unchanged, are cleared and flagged (`label_changed`) where it changed; new topics are topped up. The previous file is saved as `check_sample_previous.csv` |
+| `failures.csv` | Articles the model could not label (run again to retry) |
+| `cache/`, `info.json` | Stored answers; model, list checksum, agreement, confusion between politics and cross_strait |
+
 ## Settings (`config.yaml`)
 
 | Setting | Default | Meaning |
@@ -217,6 +251,17 @@ an earlier link's is removed. Needs the GPU for CKIP (about a minute).
 | `cook.outlets_file` | `resources/framing/outlets.tsv` | Link host → outlet name |
 | `cook.media_names_file`, `byline_patterns_file` | files in `resources/cleaning/` | Extra lists for the Cook outlets only |
 | `cook.examples_per_outlet` | `3` | Articles per outlet in `examples.csv` |
+| `topics.file` | `resources/topics/topics.tsv` | The topic list: id, description (the prompt), group |
+| `topics.section_map_file` | `resources/topics/section_map.tsv` | Sections naming a group, for the check |
+| `topics.model` | `qwen/qwen3.5-9b` | As LM Studio lists it |
+| `topics.base_url` | `http://localhost:1234/v1` | LM Studio's server |
+| `topics.api` | `native` | `native` (thinking off in every request; LM Studio 0.4+) or `openai` |
+| `topics.concurrency` | `6` | Requests open at once (LM Studio runs its slots, the rest wait inside it) |
+| `topics.context_length` | `null` | `null` = as loaded in LM Studio |
+| `topics.chars` | `800` | Characters of text shown after the title |
+| `topics.max_tokens`, `timeout`, `think` | `100`, `120`, `false` | Answer length, seconds per answer, thinking |
+| `topics.merge` | `{}` | Topics folded into others afterwards, no relabelling |
+| `topics.check_per_topic` | `10` | Hand-check articles per topic and set |
 
 ## Project layout
 
