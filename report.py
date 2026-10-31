@@ -35,7 +35,7 @@ def col(run, name):
 def select_parts(con, a) -> tuple[list[dict], str]:
     if not a.month:
         run = (con.execute("SELECT * FROM runs WHERE run_id=?", (a.run,)).fetchone() if a.run else
-               con.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone())
+               con.execute("SELECT * FROM runs ORDER BY started_at DESC, rowid DESC LIMIT 1").fetchone())
         if run is None:
             sys.exit("no run found")
         title = f"Report — run {run['run_id']}" + (f" ({col(run, 'label')})" if col(run, "label") else "")
@@ -44,7 +44,7 @@ def select_parts(con, a) -> tuple[list[dict], str]:
     parts, missing = [], []
     for y, m in parse_months(a.month):
         label = f"{y}-{m:02d}"
-        runs = con.execute("SELECT * FROM runs WHERE label=? ORDER BY started_at", (label,)).fetchall()
+        runs = con.execute("SELECT * FROM runs WHERE label=? ORDER BY started_at, rowid", (label,)).fetchall()
         chosen: dict[str, sqlite3.Row] = {}
         for r in runs:                       # latest run that included the outlet ...
             for o in r["outlets"].split(","):

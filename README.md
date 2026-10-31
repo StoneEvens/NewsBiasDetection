@@ -40,7 +40,7 @@ cd path\to\NewsBiasDetection
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest tests -q        # offline self-test, should print "36 passed"
+python -m pytest tests -q        # offline self-test, should print "38 passed"
 ```
 
 ## Setup (Linux server)

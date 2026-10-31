@@ -818,7 +818,11 @@ def test_taigi_stories_are_recognised():
 
 
 # 測試補抽：先前樣本中後來被判定無效的文章（例如台語文）會被補上，其餘有效樣本直接沿用，不重新抓取。
-def test_rerun_tops_up_invalid_samples(tmp_path, monkeypatch):
+@pytest.mark.parametrize("same_second", [False, True])
+def test_rerun_tops_up_invalid_samples(tmp_path, monkeypatch, same_second):
+    if same_second:   # fast machines start consecutive runs within one second (seen on a Debian server)
+        import twnews.db
+        monkeypatch.setattr(twnews.db, "now_iso", lambda: "2026-10-05T00:00:00+00:00")
     import collect
     import report
     from twnews.outlets import OUTLETS
@@ -855,14 +859,18 @@ def test_rerun_tops_up_invalid_samples(tmp_path, monkeypatch):
     assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
     text = (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
     assert "| wire | 60/60 | 60 |" in text and "no longer meet" not in text
-    latest = con.execute("SELECT run_id FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()[0]
+    latest = con.execute("SELECT run_id FROM runs ORDER BY started_at DESC, rowid DESC LIMIT 1").fetchone()[0]
     sampled = {u for u, in con.execute("SELECT url FROM samples WHERE run_id=?", (latest,))}
     assert not sampled & set(bad) and len(sampled) == 60
 
 
 # 測試補抽判斷只看「完成該媒體的那次執行」：中斷執行留下的多餘樣本不會讓錯誤的樣本被當成已完成，
 # 但可以拿來補位，不必重新抓取。
-def test_top_up_uses_spare_samples_from_interrupted_run(tmp_path, monkeypatch):
+@pytest.mark.parametrize("same_second", [False, True])
+def test_top_up_uses_spare_samples_from_interrupted_run(tmp_path, monkeypatch, same_second):
+    if same_second:   # fast machines start consecutive runs within one second (seen on a Debian server)
+        import twnews.db
+        monkeypatch.setattr(twnews.db, "now_iso", lambda: "2026-10-05T00:00:00+00:00")
     import collect
     from twnews.outlets import OUTLETS
 

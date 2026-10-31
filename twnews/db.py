@@ -202,7 +202,7 @@ class DB:
             rows = self.conn.execute(
                 "SELECT s.url, s.pub_day, a.final_url, a.n_chars, a.title, a.lang, a.text, a.section "
                 "FROM samples s JOIN runs r ON r.run_id = s.run_id JOIN articles a ON a.url = s.url "
-                f"WHERE r.label=? AND s.outlet=?{only} ORDER BY r.started_at DESC",
+                f"WHERE r.label=? AND s.outlet=?{only} ORDER BY r.started_at DESC, r.rowid DESC",
                 (label, outlet) + ((run_id,) if run_id else ())).fetchall()
         return [dict(zip(cols, r)) for r in rows]
 
@@ -249,7 +249,7 @@ class DB:
         with self.lock:
             rows = self.conn.execute(
                 "SELECT run_id, done_outlets FROM runs WHERE label=? AND finished_at IS NOT NULL "
-                "ORDER BY started_at", (label,)).fetchall()
+                "ORDER BY started_at, rowid", (label,)).fetchall()
         out: dict[str, str] = {}
         for run_id, outs in rows:
             for o in filter(None, (outs or "").split(",")):
