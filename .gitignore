@@ -11,7 +11,12 @@
 pilot_sample.csv
 pilot_sample.jsonl
 pilot_report.md
+dataset_sample.csv
+dataset_sample.jsonl
+dataset_report.md
+*_sample.csv
 *.jsonl
+html/
 data/
 exports/
 reports/

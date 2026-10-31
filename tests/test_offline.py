@@ -457,3 +457,449 @@ def test_ltn_section_from_final_url(tmp_path):
     assert f("https://ent.ltn.com.tw/news/breakingnews/5587229", "") == "娛樂"
     assert f("https://news.ltn.com.tw/news/society/breakingnews/5594668", "") == "社會"
     assert f("https://news.ltn.com.tw/news/Taipei/breakingnews/5590000", "") == "地方"
+
+
+# ---------------------------------------------------------------- monthly dataset runs
+from twnews.strata import month_bounds, parse_months, weekly_strata  # noqa: E402
+
+
+# 測試每週抽樣層：週一到週日、在月份邊緣截斷，目標篇數依天數按比例分配。
+def test_weekly_strata_follow_calendar_weeks():
+    st = weekly_strata(date(2026, 1, 1), date(2026, 1, 31), 100)   # Jan 1 2026 is a Thursday
+    assert [s.label for s in st] == ["01-01~01-04", "01-05~01-11", "01-12~01-18",
+                                     "01-19~01-25", "01-26~01-31"]
+    assert [s.quota for s in st] == [57, 100, 100, 100, 86]
+    assert sum(len(s.days()) for s in st) == 31
+
+
+# 測試月份參數的解析（含跨年範圍）與本月只算到昨天。
+def test_month_ranges():
+    assert parse_months("2026-03") == [(2026, 3)]
+    assert parse_months("2025-11..2026-02") == [(2025, 11), (2025, 12), (2026, 1), (2026, 2)]
+    for bad in ("2026-3", "2026-05..2026-01", "2026-13"):
+        with pytest.raises(ValueError):
+            parse_months(bad)
+    assert month_bounds(2026, 9, date(2026, 10, 5)) == (date(2026, 9, 1), date(2026, 9, 30))
+    assert month_bounds(2026, 10, date(2026, 10, 5)) == (date(2026, 10, 1), date(2026, 10, 4))
+    with pytest.raises(ValueError):
+        month_bounds(2026, 11, date(2026, 10, 5))
+
+
+# 測試以「每週」為抽樣層時，每一週都會抽滿（含被截斷的週）。
+def test_weekly_sampling_fills_every_week(tmp_path):
+    client, _, _ = seq_site()
+    db = DB(str(tmp_path / "t.sqlite"))
+    start, end = date(2026, 9, 16), date(2026, 9, 30)   # the fake site starts on Sep 1
+    st = weekly_strata(start, end, 14)
+    res = OutletCollector("fake", SEQ_CFG, client, db, "r1", start, end, per_day=0, seed=12,
+                          log=lambda m: None, strata=st).run()
+    assert res["kept"] == {s.label: s.quota for s in st}, res
+    assert res["target"] == sum(s.quota for s in st) == 10 + 14 + 6   # Wed-Sun, full week, Mon-Wed
+
+
+# 測試原始 HTML 存到獨立檔案時，主資料庫不再保存 HTML，而獨立檔案有完整內容。
+def test_raw_html_in_separate_file(tmp_path):
+    import gzip
+    import sqlite3
+    client, _, _ = seq_site()
+    db = DB(str(tmp_path / "main.sqlite"))
+    db.set_html_store("files", str(tmp_path / "html" / "2026-09_r1.sqlite"))
+    OutletCollector("fake", SEQ_CFG, client, db, "r1", START, END, 2, seed=13, log=lambda m: None).run()
+    path = db.close_html_store()
+    n_main, n_html_in_main = db.conn.execute(
+        "SELECT count(*), count(raw_html_gz) FROM articles").fetchone()
+    pages = sqlite3.connect(path).execute("SELECT url, raw_html_gz FROM pages").fetchall()
+    assert n_main > 0 and n_html_in_main == 0 and len(pages) == n_main
+    assert "<html" in gzip.decompress(pages[0][1]).decode()
+
+
+# 模擬 rclone 指令（用本機資料夾代替雲端），讓測試在 Windows 與 Linux 都能執行。
+def fake_rclone_run(cmd):
+    import os
+    import shutil
+    op, *args = cmd[1:]
+    if op == "mkdir":
+        os.makedirs(args[0], exist_ok=True)
+    elif op == "move":
+        os.makedirs(args[1], exist_ok=True)
+        for f in os.listdir(args[0]):
+            shutil.move(os.path.join(args[0], f), os.path.join(args[1], f))
+    elif op == "copyto":
+        shutil.copyfile(args[0], args[1])
+    else:
+        return f"unknown command {op}"
+    return None
+
+
+# 端對端測試逐月模式：收集一整個月、上傳 HTML 與資料庫、重跑時略過已完成的月份，並產生報告。
+def test_month_mode_end_to_end(tmp_path, monkeypatch):
+    import os
+    import collect
+    import report
+    from twnews.outlets import OUTLETS
+
+    # 依網址中的日期與序號回傳一篇文章（序號超過每天篇數則回傳 404）。
+    def article(m):
+        day, seq = m[1], int(m[2])
+        if seq > 60:
+            return 404, ""
+        pub = datetime(int(day[:4]), int(day[4:6]), int(day[6:]), 8, tzinfo=TPE) + timedelta(minutes=10 * seq)
+        return 200, page(f"每日新聞第{seq}則（{day}）", pub.isoformat())
+    client = FakeClient([(r"https://w\.tw/(\d{8})-(\d+)\.html", article)])
+    monkeypatch.setitem(OUTLETS, "wire", dict(name="假通訊社", camp="baseline", medium="wire",
+                                             method="date_seq", seq_ranges=[(1, 80)],
+                                             article_url="https://w.tw/{date}-{seq}.html"))
+    monkeypatch.setattr(collect, "PoliteClient", lambda ua, delay: client)
+    monkeypatch.setattr(collect, "_today", lambda: date(2026, 10, 5))
+    import twnews.upload
+    monkeypatch.setattr(twnews.upload, "_run", fake_rclone_run)
+    monkeypatch.setattr(collect, "find_rclone", lambda path=None: "rclone")
+    monkeypatch.chdir(tmp_path)
+    remote = str(tmp_path / "cloud")
+    args = ["--contact", "t@example.com", "--outlets", "wire", "--db", "news.sqlite",
+            "--month", "2026-09", "--per-week", "7", "--upload", remote]
+
+    assert collect.main(args) == 0
+    con = DB("news.sqlite").conn
+    (run_id, complete, done), = con.execute("SELECT run_id, complete, done_outlets FROM runs").fetchall()
+    assert complete == 1 and done == "wire"
+    assert con.execute("SELECT count(*) FROM samples").fetchone()[0] == 30   # 1/day x 30 days
+    # raw HTML went to the "cloud", not the main database; the local html/ folder is empty
+    assert os.listdir(tmp_path / "html") == []
+    assert os.listdir(os.path.join(remote, "html")) == [f"2026-09_{run_id}.sqlite"]
+    assert os.path.exists(os.path.join(remote, "news.sqlite"))
+    assert con.execute("SELECT count(raw_html_gz) FROM articles").fetchone()[0] == 0
+
+    n_requests = client.request_count
+    assert collect.main(args) == 0                      # second run: month already complete
+    assert client.request_count == n_requests
+    assert con.execute("SELECT count(*) FROM runs").fetchone()[0] == 1
+
+    assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
+    text = (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+    assert "| wire | 30/30 | 30 |" in text and "every stratum reached its target" in text
+
+
+# 測試上傳失敗時本機檔案會保留，不會遺失資料。
+def test_failed_upload_keeps_local_files(tmp_path, monkeypatch):
+    import os
+    import twnews.upload
+    from twnews.upload import upload_after_month
+    monkeypatch.setattr(twnews.upload, "_run",
+                        lambda cmd: "exit 1: Failed to create file system: token expired")
+    (tmp_path / "html").mkdir()
+    (tmp_path / "html" / "2026-09_r1.sqlite").write_bytes(b"x" * 10)
+    (tmp_path / "news.sqlite").write_bytes(b"y" * 10)
+    msgs = []
+    ok = upload_after_month("rclone", "gdrive:x", str(tmp_path / "html"),
+                            str(tmp_path / "news.sqlite"), msgs.append)
+    assert not ok and os.listdir(tmp_path / "html") == ["2026-09_r1.sqlite"]
+    assert any("token expired" in m for m in msgs)
+
+
+# 測試試跑模式（每天一層）仍可正常收集並產生逐日報告。
+def test_pilot_mode_report(tmp_path, monkeypatch):
+    import collect
+    import report
+    client, _, _ = seq_site()
+    from twnews.outlets import OUTLETS
+    monkeypatch.setitem(OUTLETS, "fake", dict(SEQ_CFG, name="假新聞網", camp="baseline", medium="online"))
+    monkeypatch.setattr(collect, "PoliteClient", lambda ua, delay: client)
+    monkeypatch.chdir(tmp_path)
+    assert collect.main(["--contact", "t@example.com", "--outlets", "fake", "--start", "2026-09-24",
+                         "--end", "2026-09-30", "--per-day", "2"]) == 0
+    assert report.main([]) == 0
+    text = (tmp_path / "pilot_report.md").read_text(encoding="utf-8")
+    assert "## Sampled articles per day" in text and "| fake | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 14 |" in text
+    assert "every stratum reached its target" in text
+
+
+# ---------------------------------------------------------------- unused ID blocks / site errors
+J_SMALL = datetime(2026, 9, 12, tzinfo=TPE)   # IDs skip 120 numbers here (like SETN at New Year)
+J_BIG = datetime(2026, 9, 20, tzinfo=TPE)     # IDs jump by 800,000 here (like TVBS in 2026)
+
+
+# 建立一個文章編號有跳號的模擬網站：9/12 跳 120 號、9/20 跳 80 萬號。
+def gap_site():
+    """One article every 6 minutes (an archive going back long before T0); every 7th ID missing;
+    two jumps in the numbering."""
+    # 依發布順序 k 計算文章 ID（含兩次跳號）。
+    def id_of(k):
+        t = T0 + timedelta(minutes=6 * k)
+        return 100000 + k + (120 if t >= J_SMALL else 0) + (800000 if t >= J_BIG else 0)
+    k_small = int((J_SMALL - T0).total_seconds() // 360)
+    k_big = int((J_BIG - T0).total_seconds() // 360)
+    k_max = int((datetime(2026, 10, 1, 15, tzinfo=TPE) - T0).total_seconds() // 360)
+    max_id = id_of(k_max)
+
+    # 由文章 ID 反推發布順序 k（ID 100000 以下是 T0 之前的舊文章）；落在跳號區間的 ID 回傳 None。
+    def k_of(i):
+        for shift, k0, k1 in ((800120, k_big, k_max), (120, k_small, k_big - 1), (0, -99999, k_small - 1)):
+            k = i - 100000 - shift
+            if k0 <= k <= k1:
+                return k
+        return None
+
+    # 回傳指定 ID 的文章；不存在或每第 7 號的 ID 回傳 404。
+    def article(m):
+        i = int(m[1])
+        k = k_of(i)
+        if k is None or i % 7 == 0:
+            return 404, ""
+        return 200, page(f"新聞標題第{i}號報導", (T0 + timedelta(minutes=6 * k)).isoformat())
+
+    # 回傳列出最新文章網址的模擬 sitemap。
+    def sitemap(m):
+        urls = "".join(f"<url><loc>https://x.tw/news/{i}</loc></url>" for i in range(max_id - 50, max_id + 1))
+        return 200, f"<urlset>{urls}</urlset>"
+    return FakeClient([(r"https://x\.tw/news/(\d+)", article),
+                       (r"https://x\.tw/sitemap\.xml", sitemap)])
+
+
+# 測試編號大跳號（80 萬）與小跳號（120）時，搜尋仍能找到範圍，且抽樣會略過空白區段。
+@pytest.mark.parametrize("start,end", [
+    (date(2026, 9, 14), date(2026, 9, 18)),   # between the jumps: walking back must cross the big gap
+    (date(2026, 9, 8), date(2026, 9, 14)),    # contains the small gap (25 neighbours are not enough)
+    (date(2026, 9, 17), date(2026, 9, 23)),   # contains the big gap: sampling must leave it out
+])
+def test_unused_id_blocks_are_crossed(tmp_path, start, end):
+    client = gap_site()
+    db = DB(str(tmp_path / "t.sqlite"))
+    logs = []
+    res = OutletCollector("tvbs", SEQ_CFG, client, db, "r1", start, end, 3, seed=14,
+                          log=logs.append).run()
+    assert "error" not in res, (res, logs[-5:])
+    assert all(v == 3 for v in res["kept"].values()), res["kept"]
+    assert client.request_count < 1500, client.request_count
+    # A second run (e.g. the next month) reuses the remembered gaps instead of rediscovering them.
+    client2 = gap_site()
+    OutletCollector("tvbs", SEQ_CFG, client2, db, "r2", start, end, 3, seed=15, log=lambda m: None).run()
+    assert client2.request_count < client.request_count
+
+
+# 包裝模擬網站：在指定的請求次數區間內回傳網站錯誤（例如 503 或 403）。
+class FlakyClient:
+    # 設定要在哪些請求次數回傳錯誤，以及錯誤的狀態碼。
+    def __init__(self, inner, bad, status=503):
+        self.inner, self.bad, self.status = inner, bad, status
+        self.request_count = 0
+
+    # 在錯誤區間內回傳網站錯誤，其他時候交給原本的模擬網站處理。
+    def get(self, url):
+        self.request_count += 1
+        if self.request_count in self.bad:
+            return Response(url, 0 if self.status == 0 else self.status, "",
+                            error="ConnectionError" if self.status == 0 else None)
+        return self.inner.get(url)
+
+
+# 測試網站暫時出錯時會暫停後接續完成，而且不會把錯誤當成「文章不存在」快取起來。
+def test_site_trouble_pauses_and_resumes(tmp_path, monkeypatch):
+    import twnews.collector as coll
+    monkeypatch.setattr(coll, "SITE_PAUSES", (300, 900, 1800))
+    client, _, _ = seq_site()
+    flaky = FlakyClient(client, bad=range(30, 10 ** 6), status=503)
+    pauses = []
+
+    # 模擬暫停：記錄暫停秒數，並讓網站在暫停期間恢復正常（不真的等待）。
+    def fake_sleep(sec):
+        pauses.append(sec)
+        flaky.bad = range(0)
+    monkeypatch.setattr(coll.time, "sleep", fake_sleep)
+    db = DB(str(tmp_path / "t.sqlite"))
+    logs = []
+    res = OutletCollector("fake", SEQ_CFG, flaky, db, "r1", START, END, 3, seed=16,
+                          log=logs.append).run()
+    assert "error" not in res and all(v == 3 for v in res["kept"].values()), (res, logs)
+    assert pauses == [300] and any("site trouble" in m for m in logs)
+    # failures were logged as site errors, not as 404s (which would never be requested again)
+    n_err = db.conn.execute("SELECT count(*) FROM fetch_log WHERE outcome='error'").fetchone()[0]
+    assert n_err == coll.ERROR_STREAK
+    failed = [u for u, in db.conn.execute("SELECT url FROM fetch_log WHERE outcome='error'")]
+    assert not any(db.known_missing(u) for u in failed)
+
+
+# 測試網站持續拒絕請求時，最後以清楚的錯誤訊息結束這家媒體，而不是「找不到文章」。
+def test_site_that_keeps_refusing_is_reported(tmp_path, monkeypatch):
+    import twnews.collector as coll
+    monkeypatch.setattr(coll, "SITE_PAUSES", (0, 0))
+    monkeypatch.setattr(coll.time, "sleep", lambda sec: None)
+    client, _, _ = seq_site()
+    blocked = FlakyClient(client, bad=range(10, 10 ** 6), status=403)
+    res = OutletCollector("fake", SEQ_CFG, blocked, DB(str(tmp_path / "t.sqlite")), "r1",
+                          START, END, 3, seed=17, log=lambda m: None).run()
+    assert "site still failing after 2 pauses" in res["error"] and "HTTP 403" in res["error"]
+
+
+# 測試零星的連線中斷不會被誤判為網站故障（例如 TVBS 50 個 404 中夾一次斷線）。
+def test_occasional_error_is_not_site_trouble(tmp_path, monkeypatch):
+    import twnews.collector as coll
+    monkeypatch.setattr(coll, "SITE_PAUSES", ())
+    client = gap_site()
+    flaky = FlakyClient(client, bad={40, 95, 160, 230}, status=0)
+    res = OutletCollector("tvbs", SEQ_CFG, flaky, DB(str(tmp_path / "t.sqlite")), "r1",
+                          date(2026, 9, 14), date(2026, 9, 18), 3, seed=18, log=lambda m: None).run()
+    assert "error" not in res, res
+
+
+# 建立一個模擬 TVBS 的網站：舊編號稀疏（每 4 個 ID 才有 1 篇），9/20 起改用從 2,000,000 開始的新編號。
+def sparse_then_jump_site():
+    jump_k = int((J_BIG - T0).total_seconds() // 360)
+    k_max = int((datetime(2026, 10, 1, 15, tzinfo=TPE) - T0).total_seconds() // 360)
+    new_base = 2_000_000
+
+    # 依發布順序 k 計算文章 ID：舊編號每篇占 4 個號碼（位置隨 k 變動），新編號連續。
+    def id_of(k):
+        return 100000 + 4 * k + (k * 7) % 4 if k < jump_k else new_base + (k - jump_k)
+
+    # 由 ID 反推發布順序 k；不是文章的 ID 回傳 None。
+    def k_of(i):
+        if i >= new_base:
+            k = i - new_base + jump_k
+            return k if jump_k <= k <= k_max else None
+        k = (i - 100000) // 4
+        return k if -20000 <= k < jump_k and id_of(k) == i else None
+
+    # 回傳指定 ID 的文章；不是文章的 ID 回傳 404。
+    def article(m):
+        k = k_of(int(m[1]))
+        if k is None:
+            return 404, ""
+        return 200, page(f"新聞標題第{m[1]}號報導", (T0 + timedelta(minutes=6 * k)).isoformat())
+
+    # 回傳列出最新文章網址的模擬 sitemap。
+    def sitemap(m):
+        top = id_of(k_max)
+        urls = "".join(f"<url><loc>https://x.tw/news/{i}</loc></url>" for i in range(top - 50, top + 1))
+        return 200, f"<urlset>{urls}</urlset>"
+    return FakeClient([(r"https://x\.tw/news/(\d+)", article),
+                       (r"https://x\.tw/sitemap\.xml", sitemap)]), id_of
+
+
+# 測試稀疏的舊編號不會被誤判為空白區段（TVBS 一月份抽到 0 篇的原因），且舊版存下的錯誤區段會被忽略。
+def test_sparse_numbering_is_not_mistaken_for_a_gap(tmp_path):
+    import sqlite3
+    client, id_of = sparse_then_jump_site()
+    path = str(tmp_path / "t.sqlite")
+    # A database from the previous version, holding a wrong "gap" that covers the whole window.
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE id_gaps (outlet TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, "
+                "found_at TEXT, PRIMARY KEY (outlet, lo, hi))")
+    old.execute("INSERT INTO id_gaps VALUES ('tvbs', 100500, 1999000, 'x')")
+    old.commit()
+    old.close()
+    db = DB(path)
+    assert db.gaps("tvbs") == []          # unverified rows from the old version are ignored
+    logs = []
+    res = OutletCollector("tvbs", SEQ_CFG, client, db, "r1", date(2026, 9, 10), date(2026, 9, 16), 3,
+                          seed=19, log=logs.append).run()
+    assert "error" not in res and all(v == 3 for v in res["kept"].values()), (res, logs[-6:])
+    # The remembered gap lies between the old and new numbering, never inside the old one.
+    last_old = id_of(int((J_BIG - T0).total_seconds() // 360) - 1)
+    for a, b in db.gaps("tvbs"):
+        assert a > last_old - 30 and b < 2_000_000, (a, b, last_old)
+    assert client.request_count < 1200, client.request_count
+
+
+# 測試台語文新聞的辨識：公視的台語文註記、沒有分類且用詞明顯是台語的文章；一般華語新聞不受影響。
+def test_taigi_stories_are_recognised():
+    from twnews.collector import is_taigi, usable
+    note1 = "冷氣團+輻射冷卻 新竹關西3.9度平地上寒 受到強烈大陸冷氣團影響，佇新竹關西只有3.9度。(這條新聞標題、內容是台文)"
+    note2 = "憲法法庭今年頭个釋憲判決 經過憲法法庭審查，嘛認定違憲。（新聞標題、導言為台語文）"
+    no_note = ("中反對臺美關稅協議 咱外交部：中國無權插手 中國外交部表示反對，咱外交部回應，"
+               "中國無權插手，毋過臺灣會繼續佮美國合作，攏照規矩來。") * 2
+    assert is_taigi(note1, "生活") and is_taigi(note2, None) and is_taigi(no_note, None)
+    mandarin = "彰化市寶山路水鹿突衝出 自小客煞車不及撞上，駕駛受到驚嚇，所幸無人受傷。" * 3
+    assert not is_taigi(mandarin, "社會")
+    feature = "疼惜。穿山甲01》半瞑的生態調查 在台灣穿山甲屬於二級保育類野生動物，一群人長期努力。" * 3
+    assert not is_taigi(feature, None)           # no section, but plain Mandarin: kept
+    assert not usable(len(note1), "標題", "zh-hant", note1, "生活")
+    assert usable(len(mandarin), "標題", "zh-tw", mandarin, "社會")
+
+
+# 測試補抽：先前樣本中後來被判定無效的文章（例如台語文）會被補上，其餘有效樣本直接沿用，不重新抓取。
+def test_rerun_tops_up_invalid_samples(tmp_path, monkeypatch):
+    import collect
+    import report
+    from twnews.outlets import OUTLETS
+
+    # 依網址中的日期與序號回傳一篇文章（序號超過每天篇數則回傳 404）。
+    def article(m):
+        day, seq = m[1], int(m[2])
+        if seq > 60:
+            return 404, ""
+        pub = datetime(int(day[:4]), int(day[4:6]), int(day[6:]), 8, tzinfo=TPE) + timedelta(minutes=10 * seq)
+        return 200, page(f"每日新聞第{seq}則（{day}）", pub.isoformat())
+    client = FakeClient([(r"https://w\.tw/(\d{8})-(\d+)\.html", article)])
+    monkeypatch.setitem(OUTLETS, "wire", dict(name="假通訊社", camp="baseline", medium="wire",
+                                             method="date_seq", seq_ranges=[(1, 80)],
+                                             article_url="https://w.tw/{date}-{seq}.html"))
+    monkeypatch.setattr(collect, "PoliteClient", lambda ua, delay: client)
+    monkeypatch.setattr(collect, "_today", lambda: date(2026, 10, 5))
+    monkeypatch.chdir(tmp_path)
+    args = ["--contact", "t@example.com", "--outlets", "wire", "--db", "news.sqlite",
+            "--month", "2026-09", "--per-week", "14", "--html", "none"]
+    assert collect.main(args) == 0
+    con = DB("news.sqlite").conn
+    # Pretend 5 sampled articles turned out to be Taigi stories (as PTS's did).
+    bad = [u for u, in con.execute("SELECT url FROM samples LIMIT 5")]
+    for u in bad:
+        con.execute("UPDATE articles SET text = text || '（新聞標題、導言為台語文）' WHERE url=?", (u,))
+    con.commit()
+    assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
+    assert "5 sampled articles no longer meet" in (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+
+    n = client.request_count
+    assert collect.main(args) == 0                     # re-run: tops up only the 5
+    assert client.request_count - n < 40, client.request_count - n
+    assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
+    text = (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+    assert "| wire | 60/60 | 60 |" in text and "no longer meet" not in text
+    latest = con.execute("SELECT run_id FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()[0]
+    sampled = {u for u, in con.execute("SELECT url FROM samples WHERE run_id=?", (latest,))}
+    assert not sampled & set(bad) and len(sampled) == 60
+
+
+# 測試補抽判斷只看「完成該媒體的那次執行」：中斷執行留下的多餘樣本不會讓錯誤的樣本被當成已完成，
+# 但可以拿來補位，不必重新抓取。
+def test_top_up_uses_spare_samples_from_interrupted_run(tmp_path, monkeypatch):
+    import collect
+    from twnews.outlets import OUTLETS
+
+    # 依網址中的日期與序號回傳一篇文章（序號超過每天篇數則回傳 404）。
+    def article(m):
+        day, seq = m[1], int(m[2])
+        if seq > 60:
+            return 404, ""
+        pub = datetime(int(day[:4]), int(day[4:6]), int(day[6:]), 8, tzinfo=TPE) + timedelta(minutes=10 * seq)
+        return 200, page(f"每日新聞第{seq}則（{day}）", pub.isoformat())
+    client = FakeClient([(r"https://w\.tw/(\d{8})-(\d+)\.html", article)])
+    monkeypatch.setitem(OUTLETS, "wire", dict(name="假通訊社", camp="baseline", medium="wire",
+                                             method="date_seq", seq_ranges=[(1, 80)],
+                                             article_url="https://w.tw/{date}-{seq}.html"))
+    monkeypatch.setattr(collect, "PoliteClient", lambda ua, delay: client)
+    monkeypatch.setattr(collect, "_today", lambda: date(2026, 10, 5))
+    monkeypatch.chdir(tmp_path)
+    args = ["--contact", "t@example.com", "--outlets", "wire", "--db", "news.sqlite",
+            "--month", "2026-09", "--per-week", "14", "--html", "none"]
+    assert collect.main(args + ["--redo"]) == 0           # plays the interrupted first run
+    db = DB("news.sqlite")
+    first = db.conn.execute("SELECT run_id FROM runs").fetchone()[0]
+    db.conn.execute("UPDATE runs SET finished_at=NULL, done_outlets=NULL, complete=0 WHERE run_id=?", (first,))
+    db.conn.commit()
+    assert collect.main(args + ["--redo", "--seed", "99"]) == 0   # the run that completed it
+    done_run = db.done_outlets("2026-09")["wire"]
+    bad = [u for u, in db.conn.execute(
+        "SELECT url FROM samples WHERE run_id=? AND url NOT IN (SELECT url FROM samples WHERE run_id=?) LIMIT 3",
+        (done_run, first))]
+    assert len(bad) == 3
+    for u in bad:
+        db.conn.execute("UPDATE articles SET text = text || '(這條新聞標題、內容是台文)' WHERE url=?", (u,))
+    db.conn.commit()
+    n = client.request_count
+    assert collect.main(args) == 0
+    latest = db.done_outlets("2026-09")["wire"]
+    assert latest != done_run                          # not skipped: it was re-checked and topped up
+    sampled = {u for u, in db.conn.execute("SELECT url FROM samples WHERE run_id=?", (latest,))}
+    assert len(sampled) == 60 and not sampled & set(bad)
+    assert client.request_count - n < 5                 # filled from the interrupted run's spares
