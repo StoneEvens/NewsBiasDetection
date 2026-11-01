@@ -911,3 +911,81 @@ def test_top_up_uses_spare_samples_from_interrupted_run(tmp_path, monkeypatch, s
     sampled = {u for u, in db.conn.execute("SELECT url FROM samples WHERE run_id=?", (latest,))}
     assert len(sampled) == 60 and not sampled & set(bad)
     assert client.request_count - n < 5                 # filled from the interrupted run's spares
+
+
+# 包裝模擬網站：把「文章不存在」的 404 改成 500（三立 2026 年 10 月底起的行為），可選擇從某次請求起整站故障。
+class Status500Client:
+    # 設定要包裝的模擬網站，以及從第幾次請求開始整站都回傳 500（None 表示不故障）。
+    def __init__(self, inner, outage_from=None):
+        self.inner, self.outage_from = inner, outage_from
+        self.request_count = 0
+        self.no_retry_seen = set()
+
+    # 回傳模擬回應：缺號回 500；整站故障時一律回 500。
+    def get(self, url, no_retry=()):
+        self.request_count += 1
+        self.no_retry_seen |= set(no_retry)
+        if self.outage_from is not None and self.request_count >= self.outage_from:
+            return Response(url, 500, "", error="http_500")
+        r = self.inner.get(url)
+        if r.status == 404 and "/news/" in url:
+            return Response(url, 500, "", error="http_500")
+        return r
+
+
+SETN_CFG = dict(SEQ_CFG, missing_statuses=(404, 410, 500))
+
+
+# 測試三立用 500 表示缺號時：會當成「文章不存在」處理、不重試，且仍能跨越編號空白區段完成抽樣。
+def test_status_500_means_missing_for_setn(tmp_path):
+    client = Status500Client(gap_site())
+    db = DB(str(tmp_path / "t.sqlite"))
+    res = OutletCollector("setn", SETN_CFG, client, db, "r1", date(2026, 9, 8), date(2026, 9, 14), 3,
+                          seed=20, log=lambda m: None).run()
+    assert "error" not in res and all(v == 3 for v in res["kept"].values()), res
+    assert 500 in client.no_retry_seen                    # no slow retries on these 500s
+    # remembered like 404s: a second run does not request those numbers again
+    missing = [u for u, in db.conn.execute("SELECT url FROM fetch_log WHERE error='missing' LIMIT 20")]
+    assert missing and all(db.known_missing(u) for u in missing)
+
+
+# 測試三立整站故障（連正常頁面也回 500）時，健康檢查會發現並暫停，而不是把整個範圍當成空號。
+def test_real_outage_is_still_detected_when_500_means_missing(tmp_path, monkeypatch):
+    import twnews.collector as coll
+    monkeypatch.setattr(coll, "SITE_PAUSES", (0,))
+    monkeypatch.setattr(coll.time, "sleep", lambda sec: None)
+    client = Status500Client(gap_site(), outage_from=40)
+    db = DB(str(tmp_path / "t.sqlite"))
+    res = OutletCollector("setn", SETN_CFG, client, db, "r1", date(2026, 9, 8), date(2026, 9, 14), 3,
+                          seed=21, log=lambda m: None).run()
+    assert "site still failing" in res.get("error", ""), res
+    assert db.gaps("setn") == []                          # no false "empty stretch" was stored
+
+
+# 測試 HTTP 層：列在 no_retry 的狀態碼會立刻回傳（只發一次請求），其他 500 仍照常重試。
+def test_http_client_no_retry(monkeypatch):
+    import twnews.http as h
+    calls = []
+
+    # 假的 requests 回應物件。
+    class R:
+        # 記錄假回應的網址與狀態碼。
+        def __init__(self, url, code):
+            self.url, self.status_code, self.text, self.headers, self.encoding = url, code, "", {}, "utf-8"
+            self.apparent_encoding = "utf-8"
+
+    # 假的 requests 連線：robots.txt 回 404，其他網址一律回 500。
+    class S:
+        headers = {}
+
+        # 記錄請求並回傳假回應。
+        def get(self, url, timeout=None, allow_redirects=True):
+            calls.append(url)
+            return R(url, 404 if url.endswith("robots.txt") else 500)
+    monkeypatch.setattr(h.time, "sleep", lambda s: None)
+    c = h.PoliteClient("t", delay=0, jitter=0)
+    c._local.session = S()
+    r = c.get("https://x.tw/news/1", no_retry=(500,))
+    assert r.status == 500 and not r.ok and calls.count("https://x.tw/news/1") == 1
+    r = c.get("https://x.tw/news/2")
+    assert calls.count("https://x.tw/news/2") == c.max_retries

@@ -40,7 +40,7 @@ cd path\to\NewsBiasDetection
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest tests -q        # offline self-test, should print "38 passed"
+python -m pytest tests -q        # offline self-test, should print "41 passed"
 ```
 
 ## Setup (Linux server)
@@ -226,6 +226,12 @@ dataset month):
   where it stopped. Only if the site is still failing after that does the outlet give up for
   that month (re-running the command retries it). The report's "site errors" column counts
   them.
+
+  Since late October 2026 **SETN answers HTTP 500, not 404, for article numbers that don't
+  exist** (500s alternate with real articles on neighbouring IDs). For SETN a 500 therefore
+  counts as "missing" and is not retried (`missing_statuses` in `outlets.py`). After every 15
+  such answers in a row the collector re-requests the last page that worked: if that loads, the
+  500s were just unused numbers; if it fails too, SETN is really down and it pauses as above.
 - **Date + sequence** (CNA): try random sequence numbers for each day.
 - **Monthly sitemaps** (CTi News): read the complete article list for each month in the window,
   group it by date and sample from it. This is the cheapest method: almost every request is a

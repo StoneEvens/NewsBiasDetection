@@ -101,8 +101,9 @@ class PoliteClient:
         return self._robots_for(parts.scheme, parts.netloc).can_fetch(self.user_agent, url)
 
     # ---- public ----------------------------------------------------
-    # 抓取一個網址：先檢查 robots.txt、遵守頻率限制，遇到 429 或伺服器錯誤時等待後重試。
-    def get(self, url: str) -> Response:
+    # 抓取一個網址：先檢查 robots.txt、遵守頻率限制，遇到 429 或伺服器錯誤時等待後重試
+    # （no_retry 列出的狀態碼不重試，直接回傳，例如三立用 500 表示文章不存在）。
+    def get(self, url: str, no_retry: tuple = ()) -> Response:
         if not self.allowed(url):
             return Response(url, 0, "", error="disallowed_by_robots")
         host = urlsplit(url).netloc
@@ -118,6 +119,8 @@ class PoliteClient:
                 time.sleep(backoff)
                 backoff *= 2
                 continue
+            if r.status_code in no_retry:
+                return Response(r.url, r.status_code, "", error=f"http_{r.status_code}")
             if r.status_code in (429, 500, 502, 503, 504):
                 retry_after = r.headers.get("Retry-After", "")
                 time.sleep(float(retry_after) if retry_after.isdigit() else backoff)

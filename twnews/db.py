@@ -169,10 +169,11 @@ class DB:
 
     # 檢查某個網址之前是否回傳過 404/410，避免重複請求不存在的頁面。
     def known_missing(self, url: str) -> bool:
-        """True if an earlier fetch of this URL returned 404/410 (so we don't ask again)."""
+        """True if an earlier fetch of this URL said "no article" (404/410, or an outlet-specific
+        status such as SETN's 500, logged with error='missing'), so we don't ask again."""
         with self.lock:
             return self.conn.execute(
-                "SELECT 1 FROM fetch_log WHERE url=? AND status IN (404, 410) LIMIT 1",
+                "SELECT 1 FROM fetch_log WHERE url=? AND (status IN (404, 410) OR error='missing') LIMIT 1",
                 (url,)).fetchone() is not None
 
     # 記錄一段沒有文章的 ID 區間（探測時發現的編號跳號）。

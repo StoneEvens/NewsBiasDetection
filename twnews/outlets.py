@@ -43,6 +43,10 @@ OUTLETS = {
                          "https://www.setn.com/sitemap.xml?pagegroupid=6"],
         id_regex=r"setn\.com/(?:news/|News\.aspx\?NewsID=)(\d+)",
         ids_per_day_guess=600,
+        # Since late Oct 2026 SETN answers HTTP 500 (not 404) for article numbers that don't
+        # exist; 500s alternate with real articles on neighbouring IDs. Treat them as "missing",
+        # without retries; a health check still catches a real outage (see collector.py).
+        missing_statuses=(404, 410, 500),
     ),
     "udn": dict(
         name="聯合報", camp="blue", medium="newspaper", method="seq_id",

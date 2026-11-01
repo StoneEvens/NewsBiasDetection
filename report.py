@@ -179,7 +179,7 @@ def main(argv=None) -> int:
         foreign = sum(1 for l in ls if l["outcome"] == "non_chinese")
         # Site errors: anything that is neither a page nor a clean "not found" (404/410).
         site_err = sum(1 for l in ls if l["status"] not in (200, 404, 410)
-                       and l["error"] != "disallowed_by_robots")
+                       and l["error"] not in ("disallowed_by_robots", "missing"))
         hit = f"{hits / len(sample_tries):.0%}" if sample_tries else "–"
         n = len(rs) or 1
         med = int(statistics.median([r["n_chars"] for r in rs])) if rs else 0

@@ -31,6 +31,7 @@ GAP_CHECKS = 8           # spot checks spread across a suspected empty stretch b
 GAP_MIN = 2000           # empty ID stretches at least this long are left out of sampling
 ERROR_STREAK = 15        # this many site errors in a row means the site is refusing/failing us
 SITE_PAUSES = (300, 900, 1800)   # seconds to pause before resuming after site trouble
+HEALTH_EVERY = 15        # outlets using an error status for "missing": re-check a known page this often
 
 
 # 網站持續回傳錯誤（被拒絕、伺服器錯誤、連線中斷）時拋出，與「文章不存在」區分開來。
@@ -127,6 +128,12 @@ class OutletCollector:
         self.last_kind = "missing"                # outcome of the latest fetch: found/missing/error
         self.err_streak = 0                       # site errors in a row
         self.err_seen: Counter = Counter()        # status/error -> count, within the streak
+        # Statuses that mean "no article here" (SETN also uses 500); non-standard ones get a
+        # health check so a real outage isn't mistaken for missing articles.
+        self.missing_statuses = tuple(cfg.get("missing_statuses", (404, 410)))
+        self.odd_missing = tuple(s for s in self.missing_statuses if s not in (404, 410))
+        self.odd_streak = 0
+        self.last_ok_url: Optional[str] = None
 
     # 印出帶有媒體代號前綴的進度訊息。
     def log(self, msg: str) -> None:
@@ -166,13 +173,23 @@ class OutletCollector:
         if self.db.known_missing(url):
             self._note("missing")
             return None
-        resp = self.client.get(url)
+        resp = self.client.get(url, no_retry=self.odd_missing) if self.odd_missing else self.client.get(url)
         if not resp.ok:
+            if resp.status in self.odd_missing:
+                # e.g. SETN's 500 for a non-existent article: logged so it is never re-requested
+                self.db.log(self.run_id, self.key, url, purpose, resp.status, "missing", "miss")
+                self._note("missing")
+                self.odd_streak += 1
+                if self.odd_streak % HEALTH_EVERY == 0:
+                    self._health_check()
+                return None
             kind = classify_status(resp.status)
             self.db.log(self.run_id, self.key, url, purpose, resp.status, resp.error,
                         "miss" if kind == "missing" else "error")
             self._note(kind, resp.error or f"HTTP {resp.status}")
             return None
+        self.odd_streak = 0
+        self.last_ok_url = resp.url
         rec = extract(resp.text, resp.url)
         if is_soft_404(rec.get("title"), rec.get("text")):
             # Log it as a 404 so later runs never request this URL again.
@@ -198,6 +215,18 @@ class OutletCollector:
                     "no_text" if not text else ("article" if chinese else "non_chinese"))
         return {"url": url, "final_url": resp.url, "pub": pub, "day": day,
                 "ok_text": usable(len(text), rec.get("title"), rec.get("lang"), text, rec.get("section"))}
+
+    # 連續多次收到「代表文章不存在」的非標準狀態碼（例如三立的 500）時，重新請求一篇確定存在的
+    # 頁面：能正常開啟就表示只是空號；也失敗的話代表網站真的出問題，拋出 SiteTrouble。
+    def _health_check(self) -> None:
+        url = self.last_ok_url or (self.cfg.get("anchor_sitemaps") or [None])[0]
+        if not url:
+            return
+        r = self.client.get(url, no_retry=self.odd_missing)
+        self.db.log(self.run_id, self.key, url, "health", r.status, r.error, None)
+        if not r.ok:
+            raise SiteTrouble(f"{self.odd_streak} '{self.odd_missing}' answers in a row and a known "
+                              f"page also fails ({r.error or r.status})")
 
     # 依文章 ID 嘗試各個網址樣板，回傳第一個存在的網址與其抓取結果（常成功的樣板優先嘗試）。
     def fetch_id(self, i: int, purpose: str) -> tuple[Optional[str], Optional[dict]]:
