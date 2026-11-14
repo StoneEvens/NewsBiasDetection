@@ -19,6 +19,9 @@ STEP_DIRS = {
     "score": "05_score",
     "cook": "06_cook",
     "topics": "07_topics",
+    "frames": "08_frames",
+    "llm_frames": "08b_llm_frames",
+    "llm_labels": "08-1_llm_labels",
 }
 
 

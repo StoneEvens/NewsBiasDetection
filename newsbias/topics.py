@@ -142,9 +142,16 @@ class LMStudio:
     prompt and checked by parse(). api: openai uses /v1/chat/completions with the answer
     restricted to the list by a JSON schema, but thinking then follows the loaded model's
     settings (/no_think is added as a hint)."""
+    system, fmt, section = SYSTEM, FORMAT, "topics"
+    send_reasoning = True
+    response_format = staticmethod(schema)
 
-    def __init__(self, t):
+    def __init__(self, t, system=SYSTEM, fmt=FORMAT, response_format=None, section="topics"):
+        """system, fmt (added after every prompt), response_format (ids -> the openai API's answer
+        schema) and section (named in messages) let other steps reuse this client (step 8b)."""
         import requests
+        self.system, self.fmt, self.section = system, fmt, section
+        self.response_format = schema if response_format is None else response_format
         self.requests = requests
         self.base = str(t.get("base_url", "http://localhost:1234/v1")).rstrip("/")
         self.max_tokens = int(t.get("max_tokens", 2000))
@@ -154,8 +161,11 @@ class LMStudio:
         cl = t.get("context_length")
         self.context_length = int(cl) if cl else None
         self.stats = []          # LM Studio's speed numbers per answer (native API)
+        # off when the config says so (models with no thinking switch, e.g. GLM-Z1, which LM Studio
+        # warns about on every request), or once the model rejects the setting
+        self.send_reasoning = bool(t.get("send_reasoning", True))
         if self.api not in ("native", "openai"):
-            raise ValueError("topics.api must be native or openai")
+            raise ValueError(f"{section}.api must be native or openai")
         self.root = self.base[:-3] if self.base.endswith("/v1") else self.base
         try:
             r = requests.get(f"{self.base}/models", timeout=10)
@@ -172,7 +182,7 @@ class LMStudio:
         elif len(chat) == 1:
             self.model = chat[0]
         else:
-            raise RuntimeError("Set topics.model in config.yaml to one of the models LM Studio lists: "
+            raise RuntimeError(f"Set {section}.model in config.yaml to one of the models LM Studio lists: "
                                + (", ".join(chat) or "(none loaded)"))
         log.info("Language model: %s at %s (%s API%s)", self.model, self.base, self.api,
                  ", thinking off in every request" if self.api == "native" and not self.think else "")
@@ -181,15 +191,21 @@ class LMStudio:
         return self._native(user) if self.api == "native" else self._openai(user, ids)
 
     def _native(self, user):
-        body = {"model": self.model, "system_prompt": SYSTEM, "input": user + FORMAT,
-                "temperature": 0, "max_output_tokens": self.max_tokens,
-                "reasoning": "on" if self.think else "off", "store": False}
+        body = {"model": self.model, "system_prompt": self.system, "input": user + self.fmt,
+                "temperature": 0, "max_output_tokens": self.max_tokens, "store": False}
+        if self.send_reasoning:
+            body["reasoning"] = "on" if self.think else "off"
         if self.context_length:
             body["context_length"] = self.context_length
         r = self.requests.post(f"{self.root}/api/v1/chat", json=body, timeout=self.timeout)
+        if r.status_code == 400 and self.send_reasoning and "reason" in r.text.lower():
+            # models without a thinking mode (e.g. some Gemma builds) reject the setting
+            log.warning("%s does not accept the thinking setting; asking without it from now on", self.model)
+            self.send_reasoning = False
+            return self._native(user)
         if r.status_code == 404:
             raise RuntimeError("LM Studio has no /api/v1/chat (it needs version 0.4 or newer); update it, "
-                               "or set topics.api to openai")
+                               f"or set {self.section}.api to openai")
         if r.status_code >= 400:
             raise RuntimeError(f"LM Studio answered HTTP {r.status_code}: {r.text[:200]}")
         data = r.json()
@@ -198,14 +214,15 @@ class LMStudio:
         items = data.get("output") or []
         content = "".join(i.get("content") or "" for i in items if i.get("type") == "message")
         if not content.strip() and any(i.get("type") == "reasoning" for i in items):
-            raise ValueError("the model only thought and gave no answer (raise topics.max_tokens)")
+            raise ValueError(f"the model only thought and gave no answer (raise {self.section}.max_tokens)")
         return content
 
     def _openai(self, user, ids):
         body = {"model": self.model, "temperature": 0, "max_tokens": self.max_tokens,
-                "messages": [{"role": "system", "content": SYSTEM},
-                             {"role": "user", "content": user + ("" if self.think else "\n/no_think")}],
-                "response_format": schema(ids)}
+                "messages": [{"role": "system", "content": self.system},
+                             {"role": "user", "content": user + ("" if self.think else "\n/no_think")}]}
+        if self.response_format:
+            body["response_format"] = self.response_format(ids)
         if not self.think:   # servers that pass template options on switch thinking off this way
             body["chat_template_kwargs"] = {"enable_thinking": False}
         r = self.requests.post(f"{self.base}/chat/completions", json=body, timeout=self.timeout)
@@ -216,7 +233,7 @@ class LMStudio:
         content = msg.get("content") or ""
         if not content.strip() and (msg.get("reasoning_content") or msg.get("reasoning")):
             raise ValueError("the model used all its tokens thinking and gave no answer; switch thinking "
-                             "off for this model in LM Studio (or raise topics.max_tokens)")
+                             f"off for this model in LM Studio (or raise {self.section}.max_tokens)")
         if choice.get("finish_reason") == "length" and "{" not in content:
             raise ValueError(f"answer cut off at max_tokens ({self.max_tokens}): {content[:80]!r}")
         return content
@@ -290,8 +307,9 @@ def engine_down(err):
     return any(m in text for m in ENGINE_DOWN)
 
 
-def _ask_one(ask, user, ids, gate=None):
+def _ask_one(ask, user, ids, gate=None, parse_fn=None):
     """One article, with retries. Returns (answer or None, last error, log lines)."""
+    parse_fn = parse_fn or parse
     err, notes = None, []
     attempt = 0
     while attempt <= len(RETRY_WAIT):
@@ -308,11 +326,11 @@ def _ask_one(ask, user, ids, gate=None):
             gate.open.wait()
         t1 = time.time()
         try:
-            return parse(ask(u, ids), ids), None, notes
+            return parse_fn(ask(u, ids), ids), None, notes
         except Exception as e:  # network trouble or an unusable answer: try again
             err = e
             if gate is not None and engine_down(e):
-                answer, err2 = _recover(ask, u, ids, gate, e)
+                answer, err2 = _recover(ask, u, ids, gate, e, parse_fn)
                 if answer is not None:
                     return answer, None, notes
                 if err2 is None:          # another worker saw it through: try again, no attempt used
@@ -323,7 +341,7 @@ def _ask_one(ask, user, ids, gate=None):
     return None, err, notes
 
 
-def _recover(ask, user, ids, gate, first_err):
+def _recover(ask, user, ids, gate, first_err, parse_fn=None):
     """The engine is down. The first worker to notice probes until it answers; others wait.
     Returns (answer, None) for the prober, (None, None) for a waiter once the engine is back,
     (None, error) when the engine stayed down for RECOVERY_LIMIT seconds."""
@@ -339,11 +357,12 @@ def _recover(ask, user, ids, gate, first_err):
         gate.open.wait()
         return None, None
     t0, err = time.time(), first_err
+    parse_fn = parse_fn or parse
     try:
         while time.time() - t0 < RECOVERY_LIMIT:
             time.sleep(RECOVERY_POLL)
             try:
-                answer = parse(ask(user, ids), ids)
+                answer = parse_fn(ask(user, ids), ids)
                 log.info("LM Studio answers again after %.0f s; continuing", time.time() - t0)
                 return answer, None
             except Exception as e:
@@ -371,15 +390,18 @@ def _speed(stats):
 
 
 def label_all(rows, topics, model_name, ask, cache_dir, chars, limit=None, failures_file=None,
-              concurrency=1):
+              concurrency=1, users=None, parse_fn=None):
     """Ask for every article not in the cache (at most `limit`), up to `concurrency` at once.
-    Returns (answers by doc index, failures). Every failure is logged at once with its reason."""
+    Returns (answers by doc index, failures). Every failure is logged at once with its reason.
+    `users` (one prompt per row) and `parse_fn` let other steps reuse this (step 8b); `topics`
+    then only gives the ids passed to parse_fn."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     ids = [t for t, _ in topics]
     cache_dir.mkdir(parents=True, exist_ok=True)
     cfile = cache_dir / "answers.jsonl.gz"
     cache = {r["key"]: r["answer"] for r in read_jsonl_gz(cfile)} if cfile.exists() else {}
-    users = [prompt(topics, r["title"], r["text"], chars) for r in rows]
+    if users is None:
+        users = [prompt(topics, r["title"], r["text"], chars) for r in rows]
     keys = [fingerprint(model_name, u) for u in users]
     seen = set()
     todo = [i for i, k in enumerate(keys)            # identical prompts are asked once
@@ -414,7 +436,7 @@ def label_all(rows, topics, model_name, ask, cache_dir, chars, limit=None, failu
     with ThreadPoolExecutor(max_workers=conc) as pool:
         futures = {}
         for k, i in enumerate(todo):
-            futures[pool.submit(_ask_one, tracked, users[i], ids, gate)] = i
+            futures[pool.submit(_ask_one, tracked, users[i], ids, gate, parse_fn)] = i
             if 0 < k + 1 < conc:
                 time.sleep(STAGGER)
         for fut in as_completed(futures):

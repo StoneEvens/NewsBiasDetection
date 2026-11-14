@@ -7,10 +7,12 @@
     python run.py score     step 5: bias and intensity of every article on every axis
     python run.py cook      step 6: score the Cook et al. labelled articles on the same scale
     python run.py topics    step 7: one topic per article for both sets (local LLM, LM Studio)
+    python run.py llm_labels  step 8-1: frame labels from local LLMs (Qwen + Gemma, share-matched cut-offs)
+    python run.py frames    step 8-2: frame essences, weighted projection, three evaluation designs
 
 Options:
     --config FILE   settings file (default: config.yaml in this folder)
-    --limit N       topics only: label at most N new articles (a quick trial)
+    --limit N       topics, llm_labels: ask about at most N new articles per set (a quick trial)
 
 Each step writes to its own folder in output/ (see README.md). The plan behind each step is
 in docs/plans/.
@@ -22,7 +24,7 @@ from pathlib import Path
 
 from newsbias.common import load_config, log, setup_logging
 
-STEPS = ["load", "clean", "segment", "embed", "score", "cook", "topics"]
+STEPS = ["load", "clean", "segment", "embed", "score", "cook", "topics", "llm_labels", "frames"]
 
 
 def main(argv=None):
@@ -30,7 +32,7 @@ def main(argv=None):
     p.add_argument("step", choices=STEPS)
     p.add_argument("--config", default=str(Path(__file__).with_name("config.yaml")))
     p.add_argument("--limit", type=int, default=None,
-                   help="topics only: ask the model about at most N new articles (a quick trial)")
+                   help="topics, llm_labels: ask the model about at most N new articles (a quick trial)")
     a = p.parse_args(argv)
     setup_logging()
     cfg = load_config(a.config)
@@ -57,6 +59,12 @@ def main(argv=None):
     elif a.step == "topics":
         from newsbias.topics import run_topics
         run_topics(cfg, limit=a.limit)
+    elif a.step == "frames":
+        from newsbias.frames import run_frames
+        run_frames(cfg)
+    elif a.step == "llm_labels":
+        from newsbias.llm_labels import run_llm_labels
+        run_llm_labels(cfg, limit=a.limit)
     log.info("=== %s finished in %.1f min ===", a.step, (time.time() - t) / 60)
 
 
