@@ -126,7 +126,8 @@ llm_labels:
                            # cut-offs) and/or our sample
   models:                  # one entry per model; think: its thinking setting. Add a model by
                            # adding a line; models already answered come from the cache
-    - {model: "qwen/qwen3.5-9b", think: true}
+    - {model: "qwen/qwen3.5-9b", think: false}   # thinking off (agreed 16 Nov): CV F1 0.678 vs 0.692
+                           # with thinking, minutes instead of ~13 h per 1,000 articles
     - {model: "google/gemma-4-e4b", think: false}
     # - {model: "ministral-3-8b-instruct-2512", think: false}   # tried 14 Nov: F1 0.593, no gain over Qwen + Gemma; answers stay in the cache
     # - {model: "glm-z1-9b-0414", think: true, send_reasoning: false}   # tried 14 Nov: F1 0.590, no gain; answers stay in the cache
@@ -156,7 +157,8 @@ llm_labels:
   think_timeout: 1200      # the same with thinking on
   concurrency: 9           # requests kept open at once
   # base_url, api, context_length: left out = the same as in the topics section
-  sample_size: 274         # our articles to label (equal per outlet); 274 = the Cook set
+  sample_size: 1000        # our articles to label (equal per outlet); was 274 (= the Cook set)
+  sample_base: 274         # nested sampling: a larger sample always contains this first sample
   sample_seed: 42
   check_per_frame: 10      # our articles per frame in check_sample.csv
 

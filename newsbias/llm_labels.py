@@ -129,7 +129,7 @@ class FakeModel:
 
 
 # ------------------------------------------------------------------------------- data ----
-def sample_ours(docs, n, seed):
+def _draw(docs, n, seed):
     """n articles, the same number per outlet (the remainder to randomly chosen outlets)."""
     rng = np.random.default_rng(seed)
     outlets = sorted(docs["outlet"].unique())
@@ -139,6 +139,28 @@ def sample_ours(docs, n, seed):
     for o in rng.choice(outlets, n % len(outlets), replace=False):
         per[o] += 1
     parts = [g.sample(min(per[o], len(g)), random_state=int(rng.integers(1 << 30))) for o, g in docs.groupby("outlet")]
+    return pd.concat(parts).sort_index()
+
+
+def sample_ours(docs, n, seed, base=274):
+    """n articles, the same number per outlet. Nested: a sample larger than `base` always contains
+    the `base`-article sample (the articles labelled first), so growing the sample only labels the
+    new articles; each outlet's further articles follow in a fixed random order."""
+    if n >= len(docs):
+        return docs.copy()
+    if n <= base:
+        return _draw(docs, n, seed)
+    first = set(_draw(docs, base, seed)["doc_id"])
+    rng = np.random.default_rng(seed + 1)
+    outlets = sorted(docs["outlet"].unique())
+    per = {o: n // len(outlets) for o in outlets}
+    for o in rng.choice(outlets, n % len(outlets), replace=False):
+        per[o] += 1
+    parts = []
+    for o, g in docs.groupby("outlet"):
+        keep = g[g["doc_id"].isin(first)]
+        rest = g[~g["doc_id"].isin(first)].sample(frac=1, random_state=int(rng.integers(1 << 30)))
+        parts.append(pd.concat([keep, rest]).head(max(per[o], len(keep))))
     return pd.concat(parts).sort_index()
 
 
@@ -164,6 +186,7 @@ def settings(cfg):
         "concurrency": int(get("concurrency", t.get("concurrency", 3))),
         "sample_size": int(get("sample_size", 274)),
         "sample_seed": int(get("sample_seed", 42)),
+        "sample_base": int(get("sample_base", 274)),
         "present_at": int(get("present_at", 2)),
         "vote": str(f.get("vote", "mean")),
         "cutoff": str(f.get("cutoff", "share")),
@@ -224,7 +247,7 @@ def gather(cfg, s):
     out = {"cook": cook}
     if "ours" in s["sets"]:
         ours = pd.read_csv(cfg.step_dir("score") / "docs.csv", encoding="utf-8-sig")[["doc_id", "outlet"]]
-        ours = sample_ours(ours, s["sample_size"], s["sample_seed"]).reset_index(drop=True)
+        ours = sample_ours(ours, s["sample_size"], s["sample_seed"], s["sample_base"]).reset_index(drop=True)
         want = set(ours["doc_id"])
         text.update({a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("clean") / "articles.jsonl.gz")
                      if a["doc_id"] in want})
