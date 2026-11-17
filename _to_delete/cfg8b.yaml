@@ -1,0 +1,27 @@
+llm_frames:
+  # Step 8b (experimental): frame labels from a local language model, frame essences, and
+  # scoring from the essences (see docs/plans/08b_llm_frames.md). Step 8 is not changed.
+  definitions_file: "resources/frames/frame_definitions.tsv"   # Cook et al.'s Table 1 + Chinese
+  backend: lmstudio        # lmstudio | fake (tests only)
+  sets: [cook, ours]       # which articles to label: the scored Cook ones (benchmark) and/or our sample
+  think: false             # false = run "think_off"; true = run "think_on" (a second run, kept
+                           # beside the first). Try true after the first benchmark if needed
+  chars: 1500              # characters of the cleaned text shown after the title
+  max_tokens: 400          # room for the answer without thinking (14 strengths as JSON)
+  think_max_tokens: 8000   # room for thinking plus the answer when think is true
+  timeout: 300             # seconds to wait for one answer (think false)
+  think_timeout: 1200      # the same when think is true
+  concurrency: 6           # requests kept open at once (the prompt is ~3 times step 7's; lower
+                           # this if LM Studio runs out of memory or context)
+  # base_url, model, api, context_length: left out = the same as in the topics section
+  sample_size: 274         # our articles to label (equal per outlet); 274 = the Cook set
+  sample_seed: 42
+  present_at: 2            # strength counted as "frame present" (0 absent, 1 mentioned,
+                           # 2 clearly used, 3 central)
+  usable_frames: []        # frames that passed the benchmark bar (empty = all); used for the
+                           # hand check of our labels. The bar is set after the first benchmark
+  check_per_frame: 10      # our articles per frame in check_sample.csv
+  topic_levels: [group]    # joint estimate with topics: group (12) and/or topic (20 atomic)
+  min_frame_articles: 5    # a frame needs this many articles in a label set to get an essence
+  bootstrap: 500           # resamples for the essence intervals
+  # folds, repeats, seed, n_jobs: left out = as in the frames section
