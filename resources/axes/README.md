@@ -21,3 +21,13 @@ every file in this folder (columns present, ids unique, no empty pole, no word o
 | File | Axes | Language | Source | Added |
 |---|---|---|---|---|
 | `axes_zh.csv` | 168 | Traditional Chinese, English labels | Chinese translations of a sample of the WordNet antonym pairs used by FrameAxis (Kwak et al. 2021); converted from the old program's `axes_zh_sample.tsv` | 2026-10-26 |
+
+## Hand decisions: `axis_decisions.csv`
+
+Written by `python tools/prepare_axes.py confirm --from <reviewed file>`; one row per decided axis:
+`axis_id, left, right, decision, note`, where decision is `frame` (frame and description sets),
+`description` (description set only) or `drop`. Confirmed axes (frame or description) survive every
+rerun of the axis preparation tool: they are never merged into another axis or dropped, and new
+candidates are listed in `output/axis_preparation/to_review.csv`. `write --sets` turns the decisions
+into `axes_zh_frame.csv` and `axes_zh_description.csv`. If you edit a reviewed CSV in Excel, save it
+as "CSV UTF-8".

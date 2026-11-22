@@ -166,6 +166,25 @@ def sample_ours(docs, n, seed, base=274):
     return pd.concat(parts).sort_index()
 
 
+def sample_by_month(docs, per_month, seed, prefer=()):
+    """Plan 1b: per_month articles in every month, the same number per outlet (the remainder to
+    the first outlets in alphabetical order). Articles already labelled (`prefer`) come first, then
+    a random order fixed per month and outlet, so the sample only grows: a larger per_month, or a
+    rerun after more months are added, keeps every article labelled so far."""
+    prefer = set(prefer)
+    parts = []
+    for month, g in docs.groupby("month", sort=True):
+        n = min(per_month, len(g))
+        outlets = sorted(g["outlet"].unique())
+        quota = {o: n // len(outlets) + (i < n % len(outlets)) for i, o in enumerate(outlets)}
+        for o, go in g.groupby("outlet", sort=True):
+            key = sum(ord(c) for c in f"{month}|{o}")
+            old = go[go["doc_id"].isin(prefer)]
+            new = go[~go["doc_id"].isin(prefer)].sample(frac=1, random_state=(seed * 100003 + key) % (1 << 31))
+            parts.append(pd.concat([old, new]).head(max(quota[o], 0)))
+    return pd.concat(parts).sort_index()
+
+
 def settings(cfg):
     """llm_labels section; settings it leaves out come from the old llm_frames section, then topics."""
     f = cfg.get("llm_labels") or {}
@@ -189,6 +208,7 @@ def settings(cfg):
         "sample_size": int(get("sample_size", 274)),
         "sample_seed": int(get("sample_seed", 42)),
         "sample_base": int(get("sample_base", 274)),
+        "per_month": int(f["per_month"]) if f.get("per_month") else None,
         "present_at": int(get("present_at", 2)),
         "vote": str(f.get("vote", "mean")),
         "cutoff": str(f.get("cutoff", "share")),
@@ -248,8 +268,18 @@ def gather(cfg, s):
     cook["outlet"] = [text[d].get("outlet", "") for d in cook["doc_id"]]
     out = {"cook": cook}
     if "ours" in s["sets"]:
-        ours = pd.read_csv(cfg.step_dir("score") / "docs.csv", encoding="utf-8-sig")[["doc_id", "outlet"]]
-        ours = sample_ours(ours, s["sample_size"], s["sample_seed"], s["sample_base"]).reset_index(drop=True)
+        ours = pd.read_csv(cfg.step_dir("score") / "docs.csv", encoding="utf-8-sig")
+        if s["per_month"]:
+            if "month" not in ours:
+                raise RuntimeError("output/05_score/docs.csv has no month column; rerun 'python run.py score'")
+            lab = cfg.step_dir("llm_labels") / "labels_ours.csv"
+            prefer = pd.read_csv(lab, encoding="utf-8-sig", usecols=["doc_id"])["doc_id"] if lab.exists() else []
+            ours = sample_by_month(ours, s["per_month"], s["sample_seed"], prefer)
+            log.info("Our sample: %d articles, %s per month (%s)", len(ours), s["per_month"],
+                     ", ".join(f"{m} {n}" for m, n in ours.groupby("month").size().items()))
+        else:
+            ours = sample_ours(ours, s["sample_size"], s["sample_seed"], s["sample_base"])
+        ours = ours[["doc_id", "outlet"]].reset_index(drop=True)
         want = set(ours["doc_id"])
         text.update({a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("clean") / "articles.jsonl.gz")
                      if a["doc_id"] in want})

@@ -13,6 +13,11 @@ Settings (config.yaml):
     fetcher.dir        the fetcher's folder (its code is imported from here)
     fetcher.database   its SQLite database
     load.months        "2026-01", "2026-01..2026-03", or empty for every month collected
+    load.per_month     at most this many usable articles per month, the same number per outlet
+                       (empty = every article; Plan 1b)
+    load.full_months   months kept whole even when per_month is set, e.g. ["2026-01"]
+    load.seed          the random order per month and outlet (fixed, so a larger per_month
+                       later keeps every article chosen now)
 
 Output (output/01_load/):
     articles.jsonl.gz  one JSON object per article: doc_id (URL), outlet, month, pub_day,
@@ -122,6 +127,26 @@ def select_articles(cfg):
     return pd.DataFrame(keep), summary
 
 
+def cap_per_month(articles, per_month, full_months=(), seed=42):
+    """At most per_month articles in each month not in full_months, per_month // outlets per
+    outlet (the remainder to the first outlets in alphabetical order). Each month and outlet
+    has its own fixed random order, so a larger per_month keeps every article chosen now."""
+    if not per_month:
+        return articles
+    full = {str(m) for m in (full_months or [])}
+    parts = []
+    for month, g in articles.groupby("month", sort=True):
+        if str(month) in full:
+            parts.append(g)
+            continue
+        outlets = sorted(g["outlet"].unique())
+        quota = {o: per_month // len(outlets) + (i < per_month % len(outlets)) for i, o in enumerate(outlets)}
+        for o, go in g.groupby("outlet", sort=True):
+            key = sum(ord(c) for c in f"{month}|{o}")
+            parts.append(go.sample(frac=1, random_state=(seed * 100003 + key) % (1 << 31)).head(quota[o]))
+    return pd.concat(parts).sort_values(["outlet", "pub_day", "doc_id"]).reset_index(drop=True)
+
+
 def run_load(cfg):
     out = cfg.step_dir("load")
     articles, summary = select_articles(cfg)
@@ -131,6 +156,16 @@ def run_load(cfg):
     if dup.any():                            # the same URL sampled for two outlets or months
         log.warning("%d articles appear twice; keeping the first", int(dup.sum()))
         articles = articles[~dup]
+    lcfg = cfg.get("load") or {}
+    if lcfg.get("per_month"):
+        before = len(articles)
+        articles = cap_per_month(articles, int(lcfg["per_month"]), lcfg.get("full_months") or [],
+                                 int(lcfg.get("seed", 42)))
+        summary = summary.merge(articles.groupby(["outlet", "month"]).size().rename("in_corpus").reset_index(),
+                                on=["outlet", "month"], how="left").fillna({"in_corpus": 0})
+        log.info("Capped at %s per month (whole: %s): %d of %d usable articles",
+                 lcfg["per_month"], ", ".join(map(str, lcfg.get("full_months") or [])) or "none",
+                 len(articles), before)
     n = write_jsonl_gz(out / "articles.jsonl.gz", articles.to_dict("records"))
     articles.drop(columns=["text"]).to_csv(out / "articles_meta.csv", index=False,
                                            encoding="utf-8-sig")

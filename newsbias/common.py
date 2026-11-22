@@ -24,6 +24,12 @@ STEP_DIRS = {
     "llm_labels": "08-1_llm_labels",
 }
 
+# Tools outside the pipeline (tools/*.py) write to unnumbered folders, so numbered folders
+# belong to pipeline steps only.
+TOOL_DIRS = {
+    "axis_preparation": "axis_preparation",
+}
+
 
 def setup_logging(level=logging.INFO):
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)-7s %(message)s",
@@ -46,6 +52,12 @@ class Config(dict):
     def step_dir(self, step):
         """The output folder of a step, e.g. output/01_load/ (created if needed)."""
         d = self.path(self.get("output_dir", "output")) / STEP_DIRS[step]
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def tool_dir(self, tool):
+        """The output folder of a tool outside the pipeline, e.g. output/axis_preparation/."""
+        d = self.path(self.get("output_dir", "output")) / TOOL_DIRS[tool]
         d.mkdir(parents=True, exist_ok=True)
         return d
 

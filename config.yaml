@@ -10,8 +10,28 @@ output_dir: "output"     # each step writes to its own numbered folder in here
 axes:
   file: "resources/axes/axes_zh.csv"   # any file in resources/axes/ (see its README.md)
 
+# Axis preparation, a tool (python tools/prepare_axes.py embed | select | write --size N).
+# Not a pipeline step: its result is a normal axis file that axes.file can point to.
+axis_preparation:
+  candidates: "resources/axes/candidates/candidates_zh_tw.xlsx"
+  sheet: "moe_axes_deduplicated"
+  base_axes: "resources/axes/axes_zh.csv"   # the current axes join the pool on equal terms
+  pole_similarity_max: 0.95  # stage 1: drop axes whose two poles are more alike than this
+  negation_prefixes: ["未經", "沒有", "不", "非", "無", "未", "沒"]   # stage 2: flagged, not dropped
+  redundancy_r: 0.8        # stage 3: near-duplicates = |correlation| of bias scores above this
+  sizes: [100, 168, 300, 500, 1000]   # stage 5: top-N kept axes by spread, each run through step 8-2's evaluation
+  output_file: "resources/axes/axes_zh_v2.csv"
+  decisions_file: "resources/axes/axis_decisions.csv"   # hand decisions per axis (frame | description | drop),
+                           # filled by 'confirm'; confirmed axes survive every rerun
+  review_depth: 300        # to_review.csv: undecided kept axes in the top this many by spread
+  frame_file: "resources/axes/axes_zh_frame.csv"              # write --sets: decision frame
+  description_file: "resources/axes/axes_zh_description.csv"  # write --sets: frame + description
+
 load:
   months: null           # "2026-01", "2026-01..2026-03", or null for every month collected
+  per_month: 1000        # Plan 1b: at most this many articles per month, equal per outlet (null = all)
+  full_months: ["2026-01"]   # months kept whole even with per_month (January: all 3,514)
+  seed: 42               # fixed random order per month and outlet: a larger per_month keeps these
 
 cleaning:
   media_names_file: "resources/cleaning/media_names.txt"       # replaced by "outletname"
@@ -159,6 +179,7 @@ llm_labels:
   # base_url, api, context_length: left out = the same as in the topics section
   sample_size: 1000        # our articles to label (equal per outlet); was 274 (= the Cook set)
   sample_base: 274         # nested sampling: a larger sample always contains this first sample
+  per_month: 1000          # Plan 1b: label this many per month, equal per outlet; already-labelled articles first (null = sample_size above)
   sample_seed: 42
   check_per_frame: 10      # our articles per frame in check_sample.csv
 
