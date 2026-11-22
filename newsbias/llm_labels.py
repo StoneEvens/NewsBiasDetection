@@ -16,6 +16,8 @@ thinking setting. The models are combined by `vote`:
               to the lower total). The cut-offs are saved in cutoffs.csv and carried to our articles
               as totals; a run without the Cook set reads them from there. cutoff: fixed uses one
               cut-off for every frame, mean strength >= `mean_at`.
+    cutoff: f1 selects per-frame cut-offs maximizing F1 on Cook train + dev,
+               then evaluates them on Cook test.
     majority  present when more than half of the models give strength >= `present_at`.
 The average strength is kept too, as a graded score.
 
@@ -218,8 +220,8 @@ def settings(cfg):
         raise ValueError("llm_labels.models: a model appears twice with the same thinking setting and note")
     if s["vote"] not in ("majority", "mean"):
         raise ValueError("llm_labels.vote: majority or mean")
-    if s["cutoff"] not in ("share", "fixed"):
-        raise ValueError("llm_labels.cutoff: share or fixed")
+    if s["cutoff"] not in ("share", "fixed", "f1"):
+        raise ValueError("llm_labels.cutoff: share, fixed or f1")
     if not set(s["sets"]) <= {"cook", "ours"}:
         raise ValueError("llm_labels.sets: use cook and/or ours")
     return s
@@ -308,6 +310,17 @@ def fit_share_cutoffs(total, Y, n_models):
     marked is closest to the coders' share; ties go to the lower total."""
     grid = range(1, 3 * n_models + 1)
     return np.array([min(grid, key=lambda t: abs((total[:, k] >= t).mean() - Y[:, k].mean()))
+                     for k in range(Y.shape[1])], dtype=int)
+
+
+def fit_f1_cutoffs(total, Y, n_models):
+    """Per-frame total threshold maximizing F1 on Cook train + dev.
+
+    Ties choose the lower threshold, as in fit_share_cutoffs. Include 3*n_models+1
+    so a frame can be predicted absent for every article when that fits best.
+    """
+    grid = range(1, 3 * n_models + 2)
+    return np.array([min(grid, key=lambda t: -f1((total[:, k] >= t).astype(int), Y[:, k]))
                      for k in range(Y.shape[1])], dtype=int)
 
 
@@ -459,7 +472,8 @@ def run_llm_labels(cfg, clients=None, limit=None):
                 log.warning("Cook's official split not found: cut-offs fitted on all Cook articles")
                 fit = answered
             total = np.nan_to_num(A).sum(0)
-            cut = fit_share_cutoffs(total[fit], Y[fit], n_voters)
+            cut = (fit_f1_cutoffs(total[fit], Y[fit], n_voters) if s["cutoff"] == "f1"
+                   else fit_share_cutoffs(total[fit], Y[fit], n_voters))
             test = (split == "test") & answered
             cutoffs = pd.DataFrame({
                 "frame": codes, "total_at": cut, "mean_at": np.round(cut / n_voters, 3),
@@ -467,22 +481,27 @@ def run_llm_labels(cfg, clients=None, limit=None):
                 "f1_fitted": [round(f1((total[fit, k] >= cut[k]).astype(int), Y[fit, k]), 3) for k in range(len(codes))],
                 "f1_test": [round(f1((total[test, k] >= cut[k]).astype(int), Y[test, k]), 3) if test.any() else np.nan
                             for k in range(len(codes))],
-                "fitted_on": int(fit.sum()), "models": " + ".join(voter_names)})
+                "fitted_on": int(fit.sum()), "models": " + ".join(voter_names),
+                "method": s["cutoff"]})
             cutoffs.to_csv(cfile, index=False, encoding="utf-8-sig")
-            log.info("Cut-offs by matching frame share, fitted on %d Cook articles: %s", fit.sum(),
+            log.info("Cut-offs by %s, fitted on %d Cook articles: %s",
+                     "maximizing per-frame F1" if s["cutoff"] == "f1" else "matching frame share", fit.sum(),
                      ", ".join(f"{c} {t}" for c, t in zip(codes, cut)))
         else:
             if not cfile.exists():
-                raise RuntimeError("cutoff: share needs the Cook set once to fit the cut-offs; add cook to "
+                raise RuntimeError("cutoff: share/f1 needs the Cook set once to fit the cut-offs; add cook to "
                                    "llm_labels.sets (its answers come from the cache)")
             cutoffs = pd.read_csv(cfile, encoding="utf-8-sig")
-            if cutoffs["models"].iloc[0] != " + ".join(voter_names) or list(cutoffs["frame"]) != codes:
+            if (cutoffs["models"].iloc[0] != " + ".join(voter_names)
+                    or list(cutoffs["frame"]) != codes
+                    or (cutoffs["method"].iloc[0] if "method" in cutoffs else "share") != s["cutoff"]):
                 raise RuntimeError(f"{cfile.name} was fitted for other models or frames; add cook to "
                                    "llm_labels.sets to refit")
             cut = cutoffs["total_at"].values.astype(int)
             log.info("Cut-offs read from %s", cfile)
     vote_name = ("vote (majority)" if s["vote"] == "majority" else
-                 f"vote (mean >= {s['mean_at']:g})" if s["cutoff"] == "fixed" else "vote (mean, share cut-offs)")
+                 f"vote (mean >= {s['mean_at']:g})" if s["cutoff"] == "fixed" else
+                 "vote (mean, F1 cut-offs)" if s["cutoff"] == "f1" else "vote (mean, share cut-offs)")
 
     # labels and votes
     votes = {}
