@@ -1,0 +1,14 @@
+# Your own stopwords, one per line. Lines starting with # are ignored.
+# Dropped from the vocabulary in step 4 (python run.py embed), like zh_tw_stopwords.txt.
+# Media names are handled in step 2 (resources/cleaning/media_names.txt); repeated footers and
+# notices are removed there too. After step 4, review output/04_embed/outlet_words.csv and add
+# bylines or page furniture that slipped through here, then rerun 'python run.py embed'
+# (segmentation need not be repeated).
+
+# Byline / attribution words
+編譯
+說道
+頻道
+新聞網
+專電
+達志

@@ -1,8 +1,8 @@
 """Quality report plus CSV/JSONL export of the sampled articles.
 
-    python report.py                                   # latest run in pilot.sqlite
-    python report.py --run 20261001-153000 --db pilot.sqlite
-    python report.py --db news.sqlite --month 2026-01..2026-09   # the whole dataset
+    python tools/news_collection/report.py                                   # latest run in pilot.sqlite
+    python tools/news_collection/report.py --run 20261001-153000 --db pilot.sqlite
+    python tools/news_collection/report.py --db news.sqlite --month 2026-01..2026-09   # the whole dataset
 
 With --month, each (month, outlet) uses the run that completed it, or else its latest run, and
 the report checks that every week of every month reached its target.
@@ -10,6 +10,7 @@ the report checks that every week of every month reached its target.
 from __future__ import annotations
 
 import argparse
+import os
 import csv
 import json
 import sqlite3
@@ -70,13 +71,14 @@ def main(argv=None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--db", default="pilot.sqlite")
+    p.add_argument("--db", default="data/news_collection/pilot.sqlite")
     p.add_argument("--run", default=None, help="run id (default: latest)")
     p.add_argument("--month", default=None, help="YYYY-MM or YYYY-MM..YYYY-MM: combine monthly runs")
     p.add_argument("--out", default=None,
-                   help="prefix for report/CSV/JSONL files (default: pilot, or dataset with --month)")
+                   help="prefix for report/CSV/JSONL files (default: data/news_collection/exports/pilot, or data/news_collection/exports/dataset with --month)")
     a = p.parse_args(argv)
-    out_prefix = a.out or ("dataset" if a.month else "pilot")
+    out_prefix = a.out or ("data/news_collection/exports/dataset" if a.month else "data/news_collection/exports/pilot")
+    os.makedirs(os.path.dirname(out_prefix) or ".", exist_ok=True)
 
     con = sqlite3.connect(a.db)
     con.row_factory = sqlite3.Row

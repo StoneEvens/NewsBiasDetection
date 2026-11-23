@@ -1,0 +1,10 @@
+outlet	camp	medium
+# camp: the collector's working labels (tools/collect/README.md); medium: to be checked by S2 (士瑋)
+ltn	green	newspaper
+setn	green	tv
+udn	blue	newspaper
+ctinews	blue	tv
+cna	baseline	agency
+pts	baseline	tv
+ettoday	commercial	online
+tvbs	commercial	tv

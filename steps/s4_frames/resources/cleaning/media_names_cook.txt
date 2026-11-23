@@ -1,0 +1,53 @@
+# Media names of the outlets in the Cook et al. (2025) framing dataset. Used by step 6
+# (python run.py cook) for the Cook articles only, together with media_names.txt; our own
+# articles (steps 2-5) do not use this list, so their results stay unchanged.
+# Same format as media_names.txt: one name per line, matched case-insensitively, longer names
+# first; "re:" lines are regular expressions. Texts are in Traditional characters (converted
+# from Simplified where needed), so write Traditional forms.
+
+# NTD (New Tang Dynasty Television)
+新唐人電視台
+新唐人電視臺
+新唐人
+ntd
+# Epoch Times
+大紀元時報
+大紀元
+# Voice of America
+美國之音中文網
+美國之音
+voa
+# Xinhua
+新華網
+新華社
+# The Paper
+澎湃新聞
+# Deutsche Welle
+德國之聲中文網
+德國之聲
+dw
+# China Daily
+中國日報網
+中國日報
+# Radio France Internationale
+法國國際廣播電臺
+法國國際廣播電台
+法廣
+rfi
+# Reuters
+路透社
+路透
+reuters
+# The New York Times
+紐約時報中文網
+紐約時報
+# BBC
+bbc中文網
+bbc中文
+bbc
+# Radio Free Asia
+自由亞洲電臺
+自由亞洲電台
+rfa
+# China Digital Times
+中國數字時代

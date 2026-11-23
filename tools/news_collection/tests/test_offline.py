@@ -565,7 +565,7 @@ def test_month_mode_end_to_end(tmp_path, monkeypatch):
     assert complete == 1 and done == "wire"
     assert con.execute("SELECT count(*) FROM samples").fetchone()[0] == 30   # 1/day x 30 days
     # raw HTML went to the "cloud", not the main database; the local html/ folder is empty
-    assert os.listdir(tmp_path / "html") == []
+    assert os.listdir(tmp_path / "data" / "news_collection" / "html") == []
     assert os.listdir(os.path.join(remote, "html")) == [f"2026-09_{run_id}.sqlite"]
     assert os.path.exists(os.path.join(remote, "news.sqlite"))
     assert con.execute("SELECT count(raw_html_gz) FROM articles").fetchone()[0] == 0
@@ -576,7 +576,7 @@ def test_month_mode_end_to_end(tmp_path, monkeypatch):
     assert con.execute("SELECT count(*) FROM runs").fetchone()[0] == 1
 
     assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
-    text = (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+    text = (tmp_path / "data" / "news_collection" / "exports" / "dataset_report.md").read_text(encoding="utf-8")
     assert "| wire | 30/30 | 30 |" in text and "every stratum reached its target" in text
 
 
@@ -609,7 +609,7 @@ def test_pilot_mode_report(tmp_path, monkeypatch):
     assert collect.main(["--contact", "t@example.com", "--outlets", "fake", "--start", "2026-09-24",
                          "--end", "2026-09-30", "--per-day", "2"]) == 0
     assert report.main([]) == 0
-    text = (tmp_path / "pilot_report.md").read_text(encoding="utf-8")
+    text = (tmp_path / "data" / "news_collection" / "exports" / "pilot_report.md").read_text(encoding="utf-8")
     assert "## Sampled articles per day" in text and "| fake | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 14 |" in text
     assert "every stratum reached its target" in text
 
@@ -851,13 +851,13 @@ def test_rerun_tops_up_invalid_samples(tmp_path, monkeypatch, same_second):
         con.execute("UPDATE articles SET text = text || '（新聞標題、導言為台語文）' WHERE url=?", (u,))
     con.commit()
     assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
-    assert "5 sampled articles no longer meet" in (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+    assert "5 sampled articles no longer meet" in (tmp_path / "data" / "news_collection" / "exports" / "dataset_report.md").read_text(encoding="utf-8")
 
     n = client.request_count
     assert collect.main(args) == 0                     # re-run: tops up only the 5
     assert client.request_count - n < 40, client.request_count - n
     assert report.main(["--db", "news.sqlite", "--month", "2026-09"]) == 0
-    text = (tmp_path / "dataset_report.md").read_text(encoding="utf-8")
+    text = (tmp_path / "data" / "news_collection" / "exports" / "dataset_report.md").read_text(encoding="utf-8")
     assert "| wire | 60/60 | 60 |" in text and "no longer meet" not in text
     latest = con.execute("SELECT run_id FROM runs ORDER BY started_at DESC, rowid DESC LIMIT 1").fetchone()[0]
     sampled = {u for u, in con.execute("SELECT url FROM samples WHERE run_id=?", (latest,))}
