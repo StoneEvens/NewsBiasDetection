@@ -5,7 +5,7 @@ ai: Claude (Opus)
 step: s4
 status: 進行中
 branch: all/棨翔-pipeline
-commit: 未 commit
+commit: 5dbacae
 decisions: [D-008_accept-llm-labels.md, D-011_share-cutoff.md, D-017_contract-fields-s3-s4.md]
 ---
 

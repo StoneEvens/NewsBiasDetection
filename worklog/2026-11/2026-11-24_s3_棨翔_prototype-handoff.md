@@ -5,7 +5,7 @@ ai: Claude (Opus)
 step: s3
 status: 進行中
 branch: all/棨翔-pipeline
-commit: 未 commit
+commit: 5dbacae
 decisions: [D-007_all-topics.md, D-017_contract-fields-s3-s4.md]
 ---
 

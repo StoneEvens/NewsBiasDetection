@@ -5,7 +5,7 @@ ai: Claude (Opus)
 step: s5
 status: 完成
 branch: all/棨翔-pipeline
-commit: 未 commit
+commit: 5dbacae
 decisions: [D-009_s5-storage-format.md, D-012_axis-sets.md]
 ---
 

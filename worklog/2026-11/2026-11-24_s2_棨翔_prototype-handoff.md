@@ -5,7 +5,7 @@ ai: Claude (Opus)
 step: s2
 status: 進行中
 branch: all/棨翔-pipeline
-commit: 未 commit
+commit: 5dbacae
 decisions: [D-016_split-rule-handoff.md]
 ---
 

@@ -5,7 +5,7 @@ ai: Claude (Opus)
 step: all
 status: 完成
 branch: all/棨翔-pipeline
-commit: 未 commit
+commit: 5dbacae
 decisions: [D-004_s1-sampling-collector-as-tool.md, D-005_frame-names.md, D-006_data-in-output.md, D-007_all-topics.md]
 ---
 

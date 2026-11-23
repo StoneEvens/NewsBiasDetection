@@ -5,7 +5,7 @@ ai: Claude (Opus)
 step: s0
 status: 完成
 branch: s0/彥勳-repo-restructure
-commit: 未 commit
+commit: 5dbacae
 decisions: [D-001_worklog-in-repo.md, D-002_repo-layout-by-step.md, D-003_workload-rebalance.md]
 ---
 
