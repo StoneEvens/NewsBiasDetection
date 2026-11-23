@@ -130,7 +130,8 @@ frames:
     B: "resources/axes/axes_zh_top1000.csv"
   final_models: [ours, cook_coders]   # ours (models' labels, B's axes) for step 9; cook_coders (A's
                            # axes) as the check against human labels; pooled only on request
-  explain_top: 20          # axes listed per frame in frame_essence_top20.csv (first final model)
+  explain_top: 20          # axes listed per frame in frame_essence_top20.csv, ranked by the essence
+                           # alone (first final model)
   cv_folds: 5              # design B
   inner_folds: 5           # out-of-fold training scores for the cut-offs
   min_articles: 5          # a frame needs this many training articles on each side for an essence

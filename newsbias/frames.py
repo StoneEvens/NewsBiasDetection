@@ -64,8 +64,9 @@ Output (output/08_frames/):
     learning_curve.csv  design A: mean AUC and micro-F1 by share of training articles used
     coders.csv          design A per frame and ALL: F1 against the final labels, each coder, their
                         mean, and coder 1 against coder 2
-    frame_essence_top20.csv  per frame, the `explain_top` axes with the largest contribution
-                        (essence x detection weight) in the first final model
+    frame_essence_top20.csv  per frame, the `explain_top` axes with the largest |essence| in the first
+                        final model (the essence describes the frame; the weights only separate articles),
+                        with a column saying whether each axis was reviewed by hand
     frame_profiles.csv, frame_words.csv, profile_check.csv (kept once marked)
     models/<name>.npz + .json for each final model
     info.json
@@ -572,6 +573,37 @@ def axis_columns(cfg, s, axes, design, n_features):
     return idx if n_features == len(axes) else np.r_[idx, idx + len(axes)]
 
 
+def reviewed_axes(cfg, s):
+    """Axes reviewed by hand: confirmed in the axis decisions (frame or description) or in design
+    A's axis set (the provisional frame set)."""
+    from .axes import load_axes
+    out = set()
+    dfile = cfg.path((cfg.get("axis_preparation") or {}).get("decisions_file", "resources/axes/axis_decisions.csv"))
+    if dfile.exists():
+        d = pd.read_csv(dfile, dtype=str, encoding="utf-8-sig").fillna("")
+        out |= set(d.loc[d["decision"].str.lower().isin(["frame", "description"]), "axis_id"])
+    if s["axis_sets"].get("A"):
+        out |= set(load_axes(cfg.path(s["axis_sets"]["A"]))["axis_id"])
+    return out
+
+
+def essence_top(E, ok, feat_names, axes, frames, n, reviewed=frozenset()):
+    """Per frame, the n features with the largest |essence| (the standardized mean difference the
+    frame's articles show), with the pole the frame leans to and whether the axis was reviewed."""
+    ax = axes.set_index("axis_id")
+    rows = []
+    for k, f in enumerate(frames):
+        if not ok[k]:
+            continue
+        for rank, j in enumerate(np.argsort(-np.abs(E[k]))[:n], 1):
+            kind, aid = feat_names[j].split(":", 1)
+            rows.append({"frame": f, "rank": rank, "feature": kind, "axis_id": aid, "left": ax.at[aid, "left"],
+                         "right": ax.at[aid, "right"], "toward": ax.at[aid, "right" if E[k, j] > 0 else "left"],
+                         "essence": round(float(E[k, j]), 4), "reviewed": aid in reviewed})
+    return pd.DataFrame(rows, columns=["frame", "rank", "feature", "axis_id", "left", "right", "toward", "essence",
+                                       "reviewed"])
+
+
 def coder_comparison(Y, P, c1, c2, frames):
     """Design A: F1 of the method against the final labels and each coder, and coder vs coder."""
     rows = []
@@ -729,23 +761,14 @@ def run_frames(cfg, W=None):
                 "score": "((x - mu) / sd) . weights[frame]; present when >= cutoff[frame]"}
         (out / "models" / f"{kind}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
 
-    # ---- the strongest axes per frame in the first final model (essence x detection weight)
+    # ---- each frame's strongest axes in the first final model, by the essence alone (decided 23 Nov:
+    # the essence describes a frame; the detection weights only serve to separate articles)
     first = s["final_models"][0]
     m, cidx = models[first], model_cols[first]
-    feat_names = [names[j] for j in cidx]
-    top_rows = []
-    for k, f in enumerate(frames):
-        if not m.ok[k]:
-            continue
-        contrib = m.E[k] * m.W[k]
-        for rank, j in enumerate(np.argsort(-np.abs(contrib))[:s["explain_top"]], 1):
-            kind_, aid = feat_names[j].split(":", 1)
-            a = axes.set_index("axis_id").loc[aid]
-            top_rows.append({"frame": f, "rank": rank, "feature": kind_, "axis_id": aid, "left": a["left"],
-                             "right": a["right"], "toward": a["right"] if m.E[k, j] > 0 else a["left"],
-                             "essence": round(float(m.E[k, j]), 4), "weight": round(float(m.W[k, j]), 5),
-                             "contribution": round(float(contrib[j]), 6)})
-    pd.DataFrame(top_rows).to_csv(out / f"frame_essence_top{s['explain_top']}.csv", index=False, encoding="utf-8-sig")
+    top = essence_top(m.E, m.ok, [names[j] for j in cidx], axes, frames, s["explain_top"], reviewed_axes(cfg, s))
+    top.to_csv(out / f"frame_essence_top{s['explain_top']}.csv", index=False, encoding="utf-8-sig")
+    log.info("Top %d axes per frame (by essence): %.0f%% reviewed", s["explain_top"],
+             100 * top["reviewed"].mean() if len(top) else 0)
 
     # ---- describe (Cook, coders' labels, as in step 8) + ours, pooled and the detection weights
     prof, desc = [], {}
