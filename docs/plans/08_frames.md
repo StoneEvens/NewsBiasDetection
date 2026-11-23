@@ -56,6 +56,9 @@ our own corpus. Output: `output/08-1_llm_labels/`.
   frames are caught too.
 - Label more of our articles later (rare frames: Cultural identity 3%, Morality 7%).
 
+- **Per-month sample (21 Nov):** `llm_labels.per_month` labels a fixed number of our articles per
+  month, already-labelled ones first; see Plan 1b in `docs/plans/01_skeleton_and_load.md`.
+
 ## Step 8-2: frames (`python run.py frames`, `newsbias/frames.py`)
 
 1. **Labels:** Cook with the coders' labels; ours with the Qwen + Gemma labels.

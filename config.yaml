@@ -29,8 +29,9 @@ axis_preparation:
 
 load:
   months: null           # "2026-01", "2026-01..2026-03", or null for every month collected
-  per_month: 1000        # Plan 1b: at most this many articles per month, equal per outlet (null = all)
-  full_months: ["2026-01"]   # months kept whole even with per_month (January: all 3,514)
+  per_month: 1000        # at most this many articles per month, split equally across outlets (null = all);
+                         # a setting, not part of the plan: change it and rerun (see Plan 1b in docs/plans/01_*)
+  full_months: ["2026-01"]   # months kept whole even with per_month ([] = none)
   seed: 42               # fixed random order per month and outlet: a larger per_month keeps these
 
 cleaning:
@@ -179,7 +180,8 @@ llm_labels:
   # base_url, api, context_length: left out = the same as in the topics section
   sample_size: 1000        # our articles to label (equal per outlet); was 274 (= the Cook set)
   sample_base: 274         # nested sampling: a larger sample always contains this first sample
-  per_month: 1000          # Plan 1b: label this many per month, equal per outlet; already-labelled articles first (null = sample_size above)
+  per_month: 1000          # label this many of our articles per month, equal per outlet; already-labelled
+                           # articles first, so raising it only adds labels (null = sample_size above)
   sample_seed: 42
   check_per_frame: 10      # our articles per frame in check_sample.csv
 
