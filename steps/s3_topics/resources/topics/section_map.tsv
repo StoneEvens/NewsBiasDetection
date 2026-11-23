@@ -1,0 +1,38 @@
+# Outlet sections that name a topic GROUP (topics.tsv third column), for step 7's check only (section_agreement.csv): how
+# often the language model's topic agrees with the section an outlet filed the article under.
+# Mixed sections (生活, 地方, 要聞, 評論, 軍武 ...) are left out on purpose.
+# Columns: section name (exactly as in output/01_load/articles_meta.csv) <TAB> expected topic
+# <TAB> kind. "subject" sections name a subject and count toward the agreement. "place"
+# sections (國際, 大陸, 兩岸 ...) hold every subject from a place: a fire abroad is
+# disasters_accidents, China's car sales are economy. Topics are by subject, so these are
+# shown in section_agreement.csv and used for the politics / cross_strait confusion check,
+# but not scored (decided 2026-10-27 after the first run: 國際 agreed 30%, mostly by design).
+政治	politics	subject
+兩岸	cross_strait	place
+大陸	cross_strait	place
+兩岸(大陸)	cross_strait	place
+國際	international	place
+全球	international	place
+日韓	international	place
+財經	economy	subject
+產經	economy	subject
+股市	economy	subject
+證券	economy	subject
+房產	economy	subject
+房產雲	economy	subject
+社會	society_law	subject
+社福人權	society_law	subject
+健康	health	subject
+科技	science_environment	subject
+AI科技	science_environment	subject
+3C家電	science_environment	subject
+環境	science_environment	subject
+體育	sports	subject
+運動	sports	subject
+娛樂	entertainment_lifestyle	subject
+影劇	entertainment_lifestyle	subject
+星聞	entertainment_lifestyle	subject
+戲劇	entertainment_lifestyle	subject
+綜藝	entertainment_lifestyle	subject
+旅遊	entertainment_lifestyle	subject
+時尚	entertainment_lifestyle	subject

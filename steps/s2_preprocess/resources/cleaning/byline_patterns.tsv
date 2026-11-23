@@ -1,0 +1,40 @@
+# Bylines, datelines and photo credits, deleted from the article text in step 2 (python run.py
+# clean). These vary with every article (reporter names, dates), so the repeated-template rule
+# cannot catch them, and they made outlet-specific words such as 電, 台北, 翻攝, 攝 look like
+# framing. Matches per outlet, with examples: output/02_clean/byline_matches.csv
+#
+# Patterns are Python regular expressions applied to the text AFTER Unicode NFKC normalization,
+# which turns full-width （ ） ／ ： into ( ) / :  (so write the half-width forms).
+# Columns: name <TAB> regular expression. Lines starting with # are ignored.
+# After editing this file, run 'python run.py clean' again (and the steps after it).
+#
+# CNA dateline: (中央社記者王心妤台北14日電), (中央社台北14日電), (中央社記者X華盛頓30日專電),
+# (中央社華盛頓26日綜合外電報導)
+cna_dateline	\(中央社[^()]{0,30}?(?:電|報導)\)
+# CNA editor line and date code at the end: (編輯:張銘坤)1150117
+cna_editor	\(編輯:[^()]{1,20}\)\s*\d{0,7}
+# Reporter / desk lines: 記者曾筠淇/綜合報導, 生活中心/賴俊佑報導, 〔記者林欣穎/台北報導〕, 〔財經頻道/綜合報導〕
+reporter_line	(?:記者|[一-鿿]{2}中心|[一-鿿]{2,4}頻道)[^/\n()〔〕]{0,30}/[^\s/()〔〕]{0,15}報導
+# Photo and image credits in brackets: (圖/統一獅提供), (記者李惠洲攝), (路透), (示意圖/取自免費圖庫123RF)
+photo_credit	\([^()]{0,40}?(?:攝|提供|資料照|翻攝|示意圖|圖/|路透|美聯社|法新社|達志|截圖|取自|擷取|(?<![A-Za-z])(?:AP|AFP|Reuters)(?![A-Za-z]))[^()]{0,40}?\)
+# Unbracketed credit at the start of a line or after a symbol: 圖文/7Car, 文/鏡週刊
+image_credit_lead	(?<![一-鿿A-Za-z0-9])(?:圖文|圖|文)/[^\s,，。()]{1,20}
+# LTN page furniture
+ltn_footer	發燒文章\s*網友回應
+#
+# --- Other page elements -------------------------------------------------------------------
+# Not bylines, but outlet page text that differs from article to article, so the template rule
+# can't catch it.
+# Reprint and copyright notices: a line of at most 120 characters that mentions 授權 or 版權
+# AND reprinting. 授權 alone is not enough: it is common in reporting (授權CIA, 立法授權).
+# 本文獲「香港01」授權轉載。 | 文章授權轉載自《中央社》... | 【原文請見健康2.0官網,未經授權,請勿轉載。】
+reprint_notice	(?m:^(?=[^\n]{0,120}(?:授權|版權))(?=[^\n]{0,120}(?:轉載|刊出|刊載|刊登|原文見|授權自))[^\n]{1,120}$)
+# UDN's audio player label: 聽新聞 0:00 / 0:00
+audio_player	聽新聞\s*\d{1,2}:\d\d\s*/\s*\d{1,2}:\d\d
+# The outlet reminding the reader, as a line of its own or a one-line notice:
+# 三立新聞網提醒您: | 《中天關心您|拒絕暴力行為,尊重身體自主權》 | ☆自由時報電子報提醒您,飲酒過量,有害健康☆
+outlet_reminder	(?m:^[^\n]{0,6}(?:新聞網|電子報|新聞雲|新聞|TVBS|中天|三立|自由時報|ETtoday)[^\n]{0,6}(?:提醒您|關心您)[^\n]{0,120}$)
+# Hotline lines: at most 60 characters, a hotline and a number, and no reporting verb
+# (表示, 呼籲, 指出, 強調), so reporting such as 警方呼籲…可撥打165反詐騙專線 is kept.
+# ◆保護專線:113/110 | 尊重身體自主權,請撥打110、113 | ※ 安心專線:1925(依舊愛我)
+hotline_notice	(?m:^(?![^\n]{0,60}(?:表示|呼籲|指出|強調))(?=[^\n]{0,60}(?:專線|請撥打|請勇敢撥打))(?=[^\n]{0,60}\d{3,4})[^\n]{1,60}$)

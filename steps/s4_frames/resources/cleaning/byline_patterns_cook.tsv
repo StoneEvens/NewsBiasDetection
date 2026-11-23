@@ -1,0 +1,38 @@
+# Bylines, datelines and page text of the outlets in the Cook et al. (2025) framing dataset.
+# Used by step 6 (python run.py cook) for the Cook articles only, after byline_patterns.tsv;
+# our own articles (steps 2-5) do not use this list. Matches per outlet, with examples:
+# output/06_cook/byline_matches.csv
+#
+# Same format as byline_patterns.tsv: name <TAB> Python regular expression, applied AFTER Unicode
+# NFKC normalization (full-width （ ） ： become ( ) :, so write the half-width forms).
+#
+# NTD and Epoch Times dateline: 【新唐人北京時間2023年06月17日訊】, 【大紀元2021年06月22日訊】
+ntd_epoch_dateline	【(?:新唐人|大紀元)[^【】\n]{0,30}?訊】
+# Reporter lines in brackets: (大紀元記者張婷綜合報導), (記者羅婷婷綜合報導/責任編輯:文慧),
+# (大紀元記者李怡欣台灣台北報導)
+reporter_bracket	\((?:大紀元|新唐人)?[^()\n]{0,4}記者[^()\n]{0,40}?報[導道][^()\n]{0,20}\)
+# Reporter line of its own at the end: 新唐人電視台記者顏抒綜合報導, 新唐人記者鄒偉、衛彤加州沙加緬度報道。
+reporter_end	(?m:^(?:新唐人|大紀元)[^\n]{0,6}記者[^\n]{0,40}?報[導道][。.]?$)
+# Editor lines: 責任編輯:林妍#, 記者:文在山 責編:嘉遠 網編:洪偉
+editor_line	責任編輯:[^\s()\n]{1,12}#?
+rfa_credits	(?m:^(?:記者:[^\n]{0,30})?責編:[^\n]{0,40}$)
+# Reuters dateline and end mark: 路透北京10月8日 - , 路透3月16日 - , (完)
+reuters_dateline	路透[^\n\-]{0,20}?\d{1,2}月\d{1,2}日\s*-\s*
+end_mark	\(完\)
+# Xinhua and China Daily datelines: 新華社昆明12月20日電, 新華社北京11月10日電(記者範思翔),
+# 新華網博鰲11月28日電(劉牧平), 中國日報網聯合國11月15日電
+xinhua_dateline	(?:新華社|新華網|中國日報網?)[^\n。]{0,20}?\d{1,2}月\d{1,2}日電(?:\([^()\n]{0,30}\))?
+# RFI page text and AFP lines: 發表時間: 更改時間:, (法新社休達18日電), (譯者:紀錦玲/核稿:陳彥鈞), © 2021 AFP
+rfi_times	(?:發表時間|更改時間):
+afp_dateline	\(法新社[^()\n]{0,20}?電\)
+translator_line	\(譯者:[^()\n]{0,40}\)
+afp_copyright	©\s*\d{4}\s*AFP
+# China Daily reporter names and reprint source: (記者 張莫), (中國日報黑龍江記者站),
+# 《光明日報》( 2020年12月25日 09版), 本報記者 林麗鸝
+reporter_name	\((?:記者\s?[^()\n]{1,12}|[^()\n]{0,15}記者站[^()\n]{0,15})\)
+reprint_source	《[^《》\n]{1,12}》\s*\(\s*\d{4}年\d{1,2}月\d{1,2}日\s*\d{0,2}版\s*\)
+staff_reporter	(?m:^本報記者\s?[^\n]{1,12}$)
+# A line holding only a reporter credit: 新華社記者孫哲 (no punctuation, at most 15 characters after 記者)
+reporter_only_line	(?m:^(?:新華社|新華網|中國日報)記者\s?[^\n,,。]{1,15}$)
+# Page furniture: 原標題:, 關注更多:, 廣告 (NYT, a line of its own), 【編者按】
+page_text	原標題:|關注更多:|(?m:^廣告$)|【編者按】

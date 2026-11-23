@@ -53,3 +53,11 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---------------------------------------------------------------------------
+# Pipeline output (full article text) - NEVER commit
+# ---------------------------------------------------------------------------
+output/
+
+# Claude Code personal settings
+.claude/settings.local.json

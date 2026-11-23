@@ -1,13 +1,13 @@
 """Collect a stratified random sample of news from Taiwanese outlets.
 
 Pilot mode (a window of days, N articles per outlet per day):
-    python collect.py --contact you@example.com
-    python collect.py --contact you@example.com --start 2026-09-24 --end 2026-09-30 --per-day 15
-    python collect.py --contact you@example.com --outlets pts,cna --per-day 3   # quick smoke test
+    python tools/news_collection/collect.py --contact you@example.com
+    python tools/news_collection/collect.py --contact you@example.com --start 2026-09-24 --end 2026-09-30 --per-day 15
+    python tools/news_collection/collect.py --contact you@example.com --outlets pts,cna --per-day 3   # quick smoke test
 
 Dataset mode (one calendar month at a time, N articles per outlet per week):
-    python collect.py --contact you@example.com --db news.sqlite --month 2026-03
-    python collect.py --contact you@example.com --db news.sqlite --month 2026-01..2026-09
+    python tools/news_collection/collect.py --contact you@example.com --db news.sqlite --month 2026-03
+    python tools/news_collection/collect.py --contact you@example.com --db news.sqlite --month 2026-01..2026-09
     ... --upload gdrive:NewsBiasDetection     # move each month's raw HTML off the server
 
 Months (and outlets within a month) that are already complete are skipped, so an interrupted
@@ -53,7 +53,7 @@ def parse_args(argv):
     p.add_argument("--outlets", default=",".join(enabled),
                    help=f"comma-separated subset of: {','.join(OUTLETS)} "
                         f"(default: {','.join(enabled)})")
-    p.add_argument("--db", default="pilot.sqlite", help="SQLite file (default pilot.sqlite)")
+    p.add_argument("--db", default="data/news_collection/pilot.sqlite", help="SQLite file (default data/news_collection/pilot.sqlite)")
     g = p.add_argument_group("pilot mode (days)")
     g.add_argument("--start", type=date.fromisoformat, default=None,
                    help="first day (Taipei time), default: 7 days ago")
@@ -72,7 +72,7 @@ def parse_args(argv):
     g.add_argument("--html", choices=["db", "files", "none"], default=None,
                    help="where to keep raw HTML: in the database (pilot default), in one file per "
                         "month under --html-dir (dataset default), or not at all")
-    g.add_argument("--html-dir", default="html", help="folder for raw-HTML files (default html)")
+    g.add_argument("--html-dir", default="data/news_collection/html", help="folder for raw-HTML files (default data/news_collection/html)")
     g.add_argument("--upload", default=None, metavar="REMOTE:PATH",
                    help="after each month, move raw-HTML files to this rclone remote and back up "
                         "the database there, e.g. gdrive:NewsBiasDetection")
@@ -190,6 +190,7 @@ def main(argv=None) -> int:
 
     ua = f"NewsBiasDetection/0.1 (academic media-language research; contact: {a.contact})"
     client = PoliteClient(ua, delay=a.delay)
+    os.makedirs(os.path.dirname(a.db) or ".", exist_ok=True)
     db = DB(a.db)
 
     if not a.month:   # pilot mode: daily strata over --start..--end
@@ -197,7 +198,7 @@ def main(argv=None) -> int:
         run_window(a, client, db, a.keys, a.start, a.end, strata, None, "day", a.per_day, False)
         if rclone:
             upload_after_month(rclone, a.upload, a.html_dir if a.html == "files" else None, a.db, log)
-        log(f"{client.request_count} HTTP requests. Next: python report.py --db {a.db}")
+        log(f"{client.request_count} HTTP requests. Next: python tools/news_collection/report.py --db {a.db}")
         return 0
 
     for y, m in a.months:   # dataset mode: one month at a time, weekly strata
@@ -229,7 +230,7 @@ def main(argv=None) -> int:
             upload_after_month(rclone, a.upload, a.html_dir if a.html == "files" else None, a.db, log)
 
     log(f"all done; {client.request_count} HTTP requests. "
-        f"Next: python report.py --db {a.db} --month {a.month}")
+        f"Next: python tools/news_collection/report.py --db {a.db} --month {a.month}")
     return 0
 
 

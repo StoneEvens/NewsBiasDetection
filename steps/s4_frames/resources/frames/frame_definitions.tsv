@@ -1,0 +1,20 @@
+# The 14 frames of Cook et al. (2025), Table 1 (from the SemEval-2023 Task 3 framework; Card et al. 2015).
+# frame: the column name in output/06_cook/labels.csv, also the key the model answers with.
+# name_en and definition_en: Table 1 word for word (the Health definition has no full stop in the paper).
+# name_zh and definition_zh: our Traditional Chinese translation (to be checked).
+# Columns are separated by tabs. Step 8b shows the model both languages.
+frame	name_en	definition_en	name_zh	definition_zh
+Economic	Economic	This type identifies parts of the articles referring to costs, benefits, or other financial implications.	經濟	此類型標示文章中涉及成本、效益或其他財務影響的部分。
+Capacity_and_resources	Capacity and Resources	This type identifies parts of the articles referring to the availability of physical, human, or financial resources, and the capacity of current systems.	能力與資源	此類型標示文章中涉及實體、人力或財務資源是否充足，以及現有體系之能力的部分。
+Morality	Morality	This type identifies parts of the articles referring to religious or ethical implications.	道德	此類型標示文章中涉及宗教或倫理意涵的部分。
+Fairness_and_equality	Fairness and Equality	This type identifies parts of the articles referring to the balance or distribution of rights, responsibilities, and resources.	公平與平等	此類型標示文章中涉及權利、責任與資源之平衡或分配的部分。
+Legality_Constitutionality_and_jurisprudence	Legality, Constitutionality and Jurisprudence	This type identifies parts of the articles referring to rights, freedoms, and authority of individuals, corporations, and government.	合法性、合憲性與法理	此類型標示文章中涉及個人、企業與政府之權利、自由與權限的部分。
+Policy_prescription_and_evaluation	Policy Prescription and Evaluation	This type identifies parts of the articles referring to discussion of specific policies aimed at addressing problems.	政策建議與評估	此類型標示文章中討論為解決問題而提出之具體政策的部分。
+Crime_and_punishment	Crime and Punishment	This type identifies parts of the articles referring to the effectiveness and the implications of laws and their enforcement.	犯罪與懲罰	此類型標示文章中涉及法律及其執行之成效與影響的部分。
+Security_and_defense	Security and Defence	This type identifies parts of the articles referring to threats to welfare of the individual, community, or nation.	安全與國防	此類型標示文章中涉及對個人、社群或國家福祉之威脅的部分。
+Health_and_safety	Health and Safety	This type identifies parts of the articles referring to health care, sanitation, and public safety	健康與安全	此類型標示文章中涉及醫療照護、衛生與公共安全的部分。
+Quality_of_life	Quality of Life	This type identifies parts of the articles referring to threats and opportunities for the individual's wealth, happiness, and well-being.	生活品質	此類型標示文章中涉及個人財富、幸福與福祉之威脅與機會的部分。
+Cultural_identity	Cultural Identity	This type identifies parts of the articles referring to traditions, customs, or values of a social group in relation to a policy issue.	文化認同	此類型標示文章中涉及某一社會群體與政策議題相關之傳統、習俗或價值觀的部分。
+Public_opinion	Public Opinion	This type identifies parts of the articles referring to attitudes and opinions of the general public, including polling and demographics.	輿論	此類型標示文章中涉及一般大眾之態度與意見（包括民調與人口統計）的部分。
+Political	Political	This type identifies parts of the articles referring to considerations related to politics and politicians, including lobbying, elections, and attempts to sway voters.	政治	此類型標示文章中涉及與政治及政治人物相關之考量（包括遊說、選舉及爭取選民的作為）的部分。
+External_regulation_and_reputation	External Regulation and Reputation	This type identifies parts of the articles referring to international reputation or foreign policy.	外部規範與聲譽	此類型標示文章中涉及國際聲譽或外交政策的部分。

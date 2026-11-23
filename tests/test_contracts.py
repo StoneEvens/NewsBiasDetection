@@ -1,0 +1,99 @@
+"""共用層的測試：契約檢查、檔名規則、步驟之間只能透過公開介面互相呼叫。
+
+    python -m pytest -q
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from common.contracts import check_against_s2, validate
+from common.paths import data_path, latest_version
+from steps.s7_eval import NODES
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def s2_row(i, split="train", dup=None, outlet="ltn"):
+    return {"article_id": f"{outlet}_{i:010d}", "url": f"https://x/{i}", "outlet": outlet,
+            "camp": "green", "medium": "newspaper", "pub_day": "2026-03-02", "month": "2026-03",
+            "section_raw": None, "title": "t", "text": "內文", "n_chars": 2,
+            "tokens": ["內文"], "dup_group": dup, "split": split}
+
+
+def make_s2(n=100):
+    splits = ["train"] * 70 + ["valid"] * 15 + ["test"] * 15
+    return [s2_row(i, splits[i % 100]) for i in range(n)]
+
+
+def test_s2_valid_passes():
+    assert validate("s2_articles", make_s2()) == []
+
+
+def test_s2_missing_field_and_bad_type():
+    rows = make_s2()
+    del rows[0]["split"]
+    rows[1]["n_chars"] = "2"
+    errs = validate("s2_articles", rows)
+    assert any("缺少欄位 split" in e for e in errs)
+    assert any("n_chars" in e for e in errs)
+
+
+def test_s2_dup_group_across_splits():
+    rows = make_s2()
+    rows[0]["dup_group"] = rows[80]["dup_group"] = "dup_0001"   # train 與 valid
+    assert any("跨 split" in e for e in validate("s2_articles", rows))
+
+
+def test_s4_frame_codes():
+    rows = [{"article_id": "a", "frames": [1, 16], "votes": {}, "agreement": 1.0},
+            {"article_id": "b", "frames": [1, 2, 3, 4], "votes": {}, "agreement": 0.5}]
+    errs = validate("s4_frames_llm", rows)
+    assert len(errs) == 2
+
+
+def test_gold_needs_two_annotators():
+    rows = [{"article_id": "a", "annotator": "A1", "frames": [4], "final_frames": [4]}]
+    assert any("少於 2 位" in e for e in validate("s4_gold", rows))
+
+
+def test_bool_is_not_int():
+    rows = [{"article_id": "a", "cap_code_gpt": True, "cap_code_gemma": 1, "cap_code": 1,
+             "cap_label": "x", "agree": True, "in_scope": False, "analysis_value": None}]
+    assert any("cap_code_gpt" in e for e in validate("s3_topics", rows))
+
+
+def test_against_s2():
+    s2 = make_s2(3)
+    assert check_against_s2([{"article_id": r["article_id"]} for r in s2[:2]], s2)
+
+
+def test_paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("NBD_DATA", str(tmp_path))
+    p = data_path("s2", "articles", 3)
+    assert p == tmp_path / "s2" / "s2_articles_v3.jsonl"
+    p.parent.mkdir()
+    for v in (1, 3, 2):
+        data_path("s2", "articles", v).write_text("")
+    assert latest_version("s2", "articles") == 3
+    with pytest.raises(ValueError):
+        data_path("step2", "articles", 1)
+
+
+def test_e1_runs():
+    metrics = NODES["E1"](make_s2())
+    assert metrics[0].metric == "dup_rate"
+
+
+def test_steps_only_use_public_api():
+    """步驟之間只能 import 對方的套件（__init__.py），不能 import 對方內部模組。"""
+    pat = re.compile(r"^\s*(?:from|import)\s+steps\.(s\d_\w+)\.(\w+)", re.M)
+    bad = []
+    for py in (ROOT / "steps").rglob("*.py"):
+        me = py.relative_to(ROOT / "steps").parts[0]
+        for other, sub in pat.findall(py.read_text(encoding="utf-8")):
+            if other != me:
+                bad.append(f"{py.relative_to(ROOT)} -> steps.{other}.{sub}")
+    assert not bad, "跨步驟 import 內部模組：\n" + "\n".join(bad)

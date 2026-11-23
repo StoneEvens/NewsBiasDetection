@@ -1,0 +1,205 @@
+# Pipeline settings, one section per step part (python run.py <part>). Paths are relative to
+# this file. Output goes to output/ (gitignored), or to NBD_DATA when that is set; each step
+# writes to its own folder (output/s1/, output/s2/clean/, ...; common/config.py STEP_DIRS).
+
+data_dir: "data"           # tools' results (collector database and exports, Cook articles, axis
+                           # preparation); gitignored. The pipeline's results go to output/
+
+fetcher:                   # S1 reads the news collector's database (a tool: tools/news_collection/)
+  dir: "tools/news_collection"     # its code decides which articles are usable
+  database: "data/news_collection/news.sqlite"   # opened read-only; a copy of the collector's database (data/ is gitignored)
+
+preprocess:                # S2 deliverable (python -m steps.s2_preprocess.run deliver)
+  deliver_version: 1       # s2_articles_v<this>.jsonl; raise it when the content changes
+  seed: 42                 # split: 70/15/15 by dup_group, stratified by outlet x month (handed off to S2)
+
+axes:
+  file: "steps/s5_microframe/resources/axes/axes_zh_v2.csv"   # any file in steps/s5_microframe/resources/axes/ (see its README.md); v2 (23 Nov) =
+                                        # top 1,000 by spread (minus the review's drops) + the provisional
+                                        # frame set; axes_zh.csv = the old 168. Changing it: rerun steps 4-6
+
+# Axis preparation, a tool (python tools/axis_preparation/prepare_axes.py embed | select | write --size N).
+# Not a pipeline step: its result is a normal axis file that axes.file can point to.
+axis_preparation:
+  candidates: "steps/s5_microframe/resources/axes/candidates/candidates_zh_tw.xlsx"
+  sheet: "moe_axes_deduplicated"
+  base_axes: "steps/s5_microframe/resources/axes/axes_zh.csv"   # the current axes join the pool on equal terms
+  pole_similarity_max: 0.95  # stage 1: drop axes whose two poles are more alike than this
+  negation_prefixes: ["未經", "沒有", "不", "非", "無", "未", "沒"]   # stage 2: flagged, not dropped
+  redundancy_r: 0.8        # stage 3: near-duplicates = |correlation| of bias scores above this
+  sizes: [100, 168, 300, 500, 1000]   # stage 5: top-N kept axes by spread, each run through S6 (frames)'s evaluation
+  output_file: "steps/s5_microframe/resources/axes/axes_zh_v2.csv"
+  decisions_file: "steps/s5_microframe/resources/axes/axis_decisions.csv"   # hand decisions per axis (frame | description | drop),
+                           # filled by 'confirm'; confirmed axes survive every rerun
+  review_depth: 300        # to_review.csv: undecided kept axes in the top this many by spread
+  frame_file: "steps/s5_microframe/resources/axes/axes_zh_frame.csv"              # write --sets: decision frame
+  description_file: "steps/s5_microframe/resources/axes/axes_zh_description.csv"  # write --sets: frame + description
+
+load:
+  months: null           # "2026-01", "2026-01..2026-03", or null for every month collected
+  per_month: 1000        # at most this many articles per month, split equally across outlets (null = all);
+                         # a setting, not part of the plan: change it and rerun (Plan 1b: docs/plans/ at tag prototype-2026-11-24)
+  full_months: ["2026-01"]   # months kept whole even with per_month ([] = none)
+  seed: 42               # fixed random order per month and outlet: a larger per_month keeps these
+
+cleaning:
+  media_names_file: "steps/s2_preprocess/resources/cleaning/media_names.txt"       # replaced by "outletname"
+  byline_patterns_file: "steps/s2_preprocess/resources/cleaning/byline_patterns.tsv"
+  notice_types_file: "steps/s2_preprocess/resources/cleaning/notice_types.tsv"     # labels for removed templates
+  # "Repeated" template text: a passage with at least template_min_chinese_chars Chinese
+  # characters (Latin letters, digits and punctuation don't count) that appears in at least
+  # template_min_articles articles of the same outlet.
+  template_min_chinese_chars: 12
+  template_min_articles: 5
+  examples_per_outlet: 5   # articles per outlet in examples.csv (before/after)
+
+segmentation:
+  backend: ckip          # ckip | whitespace (tests only)
+  model: bert-base       # CKIP model: bert-base (most accurate) | albert-base | albert-tiny (fastest)
+  device: 0              # GPU index; -1 = CPU (much slower)
+  batch_size: 32         # lower it if the GPU runs out of memory
+  include_title: true    # segment the title and text together (title first)
+  chunk_size: 500        # articles per saved batch; an interrupted run continues from here
+  examples_per_outlet: 5 # articles per outlet in examples.csv
+
+vocabulary:
+  stopword_files:
+    - "steps/s5_microframe/resources/stopwords/zh_tw_stopwords.txt"   # function words, pronouns, reporting verbs
+    - "steps/s5_microframe/resources/stopwords/custom_stopwords.txt"  # your own additions
+  keep_words_file: "steps/s5_microframe/resources/stopwords/keep_words.txt"   # exempt from the two drop rules below
+  drop_digit_words: true     # drop words containing a digit (dates, counts: 2026年, 15日)
+  drop_latin_only: true      # drop words without a Chinese character (ai, trump); cp值 stays
+  min_articles: 3            # a word must appear in at least this many articles
+  max_article_share: 0.5     # ... and in at most this share of all articles
+  min_words_per_article: 30  # articles with fewer vocabulary words are left out
+
+embedding:
+  backend: sentence_transformers   # sentence_transformers | fake (tests only)
+  model: "Qwen/Qwen3-Embedding-4B"
+  dtype: bfloat16          # bfloat16 (native format; RTX 30xx and newer) | float16 | float32
+  quantization: none       # none | 8bit (needs bitsandbytes; if the GPU runs out of memory)
+  device: cuda
+  batch_size: 128          # lower it if the GPU runs out of memory
+  max_length: 32           # words and short phrases only
+
+cook:
+  # S4 (cook): the labelled articles of the Cook et al. (2025) framing dataset, scored with OUR
+  # vocabulary, word scores and corpus mean (steps 4-5), so they are on the same scale.
+  dataset_file: "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"   # links and frame labels
+  database: "data/cook_collection/framing_articles.sqlite"    # fetched text (tools/cook_collection/fetch_framing_dataset.py)
+  outlets_file: "steps/s4_frames/resources/framing/outlets.tsv"    # link host -> outlet name
+  # Used for the Cook articles only, on top of the cleaning section's lists:
+  media_names_file: "steps/s4_frames/resources/cleaning/media_names_cook.txt"
+  byline_patterns_file: "steps/s4_frames/resources/cleaning/byline_patterns_cook.tsv"
+  examples_per_outlet: 3   # articles per outlet in examples.csv
+
+topics:
+  # S3 (topics): one topic per article from one shared list, for our articles and the Cook ones,
+  # chosen by a local language model in LM Studio (start its server first).
+  file: "steps/s3_topics/resources/topics/topics.tsv"              # the list; descriptions are the prompt
+  section_map_file: "steps/s3_topics/resources/topics/section_map.tsv"   # sections naming a topic (check only)
+  backend: lmstudio        # lmstudio | fake (tests only)
+  api: native              # native: LM Studio's /api/v1/chat with thinking off in every request,
+                           # so it stays off when LM Studio reloads the model (needs LM Studio 0.4+)
+                           # openai: /v1/chat/completions, answer forced to the list, but thinking
+                           # follows the loaded model's settings
+  concurrency: 9           # requests kept open at once: LM Studio runs 3 (its concurrent
+                           # predictions) and 3 wait inside LM Studio, so when the running ones
+                           # finish together, the next ones start without a round trip
+  context_length: null     # null = as loaded in LM Studio (give it ~2,000 tokens per concurrent
+                           # request, e.g. 8192 for 3); a number asks LM Studio for that context
+  base_url: "http://localhost:1234/v1"
+  model: "qwen/qwen3.5-9b"   # as LM Studio lists it; may stay empty when only one chat model is loaded
+  chars: 800               # characters of the cleaned text shown after the title
+  max_tokens: 100          # room for the answer, {"topic": "..."} (raise it if think is true)
+  think: false             # false = no thinking before answering (faster)
+  timeout: 120             # seconds to wait for one answer
+  merge: {}                # topics folded into others afterwards, no relabelling, e.g.
+                           # {cross_strait: politics}
+  check_per_topic: 10      # articles per topic and set in check_sample.csv
+
+frames:
+  # S6 (frames): frame essences and weighted projection (see the roadmap, Plan 8, S6 (frames)).
+  # Labels: Cook's articles with the coders' labels; ours with the models' (S4 (llm_labels), vote_ours.csv).
+  features: bias           # bias | bias_intensity (the 168 intensity scores added)
+  threshold: share         # yes/no cut-offs: share (matching frame share, agreed 14 Nov) | best_f1 |
+                           # false_alarm | precision
+  precision_target: 0.7    # only for threshold: precision
+  false_alarm: 0.05        # only for threshold: false_alarm
+  designs: [A, B]          # A Cook train+dev -> Cook test (coders); B ours k-fold (models);
+                           # C Cook -> ours. No pooling (decided 23 Nov)
+  essence: blend           # today | within_topic | blend (decided 23 Nov): within-topic essence pulled
+                           # towards today's by W / (W + k), see steps/s6_frame_model/frames.py
+  blend_k: estimate        # estimate (empirical Bayes, one k for all frames, per fit) or a number
+  axis_sets:               # axis file per design (subset of axes.file); empty = every scored axis
+    A: "steps/s5_microframe/resources/axes/axes_zh_frame_provisional.csv"   # Cook's 217 articles carry ~145 axes at most
+    B: "steps/s5_microframe/resources/axes/axes_zh_top1000.csv"
+  final_models: [ours, cook_coders]   # ours (models' labels, B's axes) for step 9; cook_coders (A's
+                           # axes) as the check against human labels; pooled only on request
+  explain_top: 20          # axes listed per frame in frame_essence_top20.csv, ranked by the essence
+                           # alone (first final model)
+  cv_folds: 5              # design B
+  inner_folds: 5           # out-of-fold training scores for the cut-offs
+  min_articles: 5          # a frame needs this many training articles on each side for an essence
+  compare_min: 15          # halves comparison: fewer articles with the frame in a half = thin
+  random_sets: 20          # random word-pair axis sets for the baseline (as many axes as the design's set;
+                           # 20 since 1,000-axis sets are slow)
+  eval_bootstrap: 1000     # resamples of the test articles for the evaluation intervals
+  bootstrap: 500           # resamples for the d intervals and the halves comparison
+  permutations: 2000       # label shuffles for the significance test
+  top_k: 10                # "strongest axes" for the stability share and the halves overlap
+  check_per_pole: 7        # axes per pole and frame in profile_check.csv (14 frames: 196 rows)
+  words_per_axis: 10       # words listed per frame and axis
+  min_group_side: 3        # within-topic d: a group needs this many articles on each side
+  learning_curve: true     # design A with 25/50/75/100% of the training articles
+  curve_resamples: 10
+  # ours_labels: left out = output/s4/llm_labels/vote_ours.csv
+  seed: 42
+
+llm_labels:
+  # S4 (llm_labels): frame labels from local language models (see the roadmap, Plan 8). Each model
+  # labels the same articles with the codebook only; answers are kept per model, then combined.
+  definitions_file: "steps/s4_frames/resources/frames/frame_definitions.tsv"   # Cook et al.'s Table 1 + Chinese
+  dataset_file: "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"  # for the two coders' own labels
+  backend: lmstudio        # lmstudio | fake (tests only)
+  sets: [cook, ours]       # which articles to label: the scored Cook ones (benchmark; also fits the
+                           # cut-offs) and/or our sample
+  models:                  # one entry per model; think: its thinking setting. Add a model by
+                           # adding a line; models already answered come from the cache
+    - {model: "qwen/qwen3.5-9b", think: false}   # thinking off (agreed 16 Nov): CV F1 0.678 vs 0.692
+                           # with thinking, minutes instead of ~13 h per 1,000 articles
+    - {model: "google/gemma-4-e4b", think: false}
+    # - {model: "ministral-3-8b-instruct-2512", think: false}   # tried 14 Nov: F1 0.593, no gain over Qwen + Gemma; answers stay in the cache
+    # - {model: "glm-z1-9b-0414", think: true, send_reasoning: false}   # tried 14 Nov: F1 0.590, no gain; answers stay in the cache
+    #   (a reasoning model that always thinks: think: true gives it think_max_tokens; it has no
+    #   thinking switch, so the setting is not sent, or LM Studio warns on every request)
+    # - {model: "granite-4.2-8b", think: false}   # tried 14 Nov: F1 0.525 (cautious; best on Political), no gain; answers stay in the cache
+    # - {model: "internlm3-8b-instruct", think: false}   # tried 14 Nov: weakest (F1 0.525); answers stay in the cache
+    # trial (roadmap, Plan 8-1; no gain, plain prompt kept): the same model with a note
+    # before the codebook, its own source, out of the vote. Its answers stay in the cache
+    # - {model: "google/gemma-4-e4b", think: false, note: topic_note, vote: false}
+  notes:                   # optional text placed before the codebook, by name (the codebook
+                           # itself is never changed)
+    topic_note: "框架是文章詮釋議題的角度，不是文章的主題；文章談到某個領域，不代表使用了該框架，只有文章明確從該角度討論時才算。"
+  vote: mean               # mean: the models' strengths are added and compared with each frame's
+                           # cut-off (agreed 14 Nov); majority: present when more than half of the
+                           # models say so. The mean strength is kept in vote_*.csv either way
+  cutoff: share            # share: per frame, the total whose share of Cook's train + dev articles
+                           # marked matches the coders' share (PCut), saved in cutoffs.csv and carried
+                           # to our articles as totals; fixed: mean strength >= mean_at for every frame
+  mean_at: 1.5             # only for cutoff: fixed
+  present_at: 2            # strength counted as "frame present" (0 absent, 1 mentioned,
+                           # 2 clearly used, 3 central)
+  chars: 1500              # characters of the cleaned text shown after the title
+  max_tokens: 400          # room for the answer without thinking (14 strengths as JSON)
+  think_max_tokens: 8000   # room for thinking plus the answer
+  timeout: 300             # seconds to wait for one answer (thinking off)
+  think_timeout: 1200      # the same with thinking on
+  concurrency: 9           # requests kept open at once
+  # base_url, api, context_length: left out = the same as in the topics section
+  sample_size: 1000        # our articles to label (equal per outlet); was 274 (= the Cook set)
+  sample_base: 274         # nested sampling: a larger sample always contains this first sample
+  per_month: 1000          # label this many of our articles per month, equal per outlet; already-labelled
+                           # articles first, so raising it only adds labels (null = sample_size above)
+  sample_seed: 42
+  check_per_frame: 10      # our articles per frame in check_sample.csv
