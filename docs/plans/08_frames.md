@@ -100,3 +100,30 @@ Learning curve (design A): mean AUC 0.787 / 0.829 / 0.851 / 0.859 and micro-F1 0
 - Step 8b (Qwen labels, joint essences with topics, inversion): joint 0.757 / 0.524; dropped.
 - Sandbox comparisons (`output/_tmp_compare/`) chose mean difference + weighted projection and the
   share-matched cut-offs.
+
+## Update (23 Nov): the refined design for step 8-2
+
+Decided 23 Nov (roadmap, Step 8-2, "Plan 8-2 update: the refined design"); built and committed the
+same day, before the final runs.
+
+- **Labels:** the language models' labels on our articles are accepted as training data and as the
+  answer key of design B; the hand check is no longer needed before 8-2.
+- **Essence (`frames.essence: blend`, `frames.blend_k: estimate`):** the within-topic essence (mean
+  difference inside each step-7 topic group with at least 3 articles on each side, weighted
+  n1*n0/(n1+n0)) blended with today's essence: lambda = W / (W + k). k is estimated in every fit
+  from that model's own training articles, one k for all frames (empirical Bayes): k = sigma2 / tau2.
+  Sandbox: k about 13 on Cook and 14 on ours; on our articles lambda is 0.93-0.99 (effectively the
+  within-topic essence, topic share 42% -> 23% at no cost), on Cook it falls back towards today's
+  essence where topics hold few comparisons (Health).
+- **Political:** like every other frame (reliability weights made no difference without pooling).
+- **No pooling:** designs A (Cook train + dev -> Cook test, coders' labels) and B (ours, 5-fold, model
+  labels). Final models `ours` (for step 9) and `cook_coders` (the check against human labels).
+- **Axes:** `axes.file` = `resources/axes/axes_zh_v2.csv` (1,023 axes: the top 1,000 by spread minus
+  the 67 the review dropped, plus the provisional frame set). Design B reads
+  `axes_zh_top1000.csv`; design A the provisional frame set (113), since Cook's 217 training
+  articles carry about 145 axes at most (frame set 0.653 vs top 100 of the 1,000: 0.612).
+- **Reporting:** final labels as the main metric; design A is also scored against each coder beside
+  their agreement with each other (`coders.csv`). `frame_essence_top20.csv` lists each frame's 20
+  axes with the largest contribution (essence x detection weight) in the `ours` model.
+- **Next:** rerun steps 4-6 (new axis file) and 8-2; then compare 8-1's `cutoff: share` with the
+  co-worker's `cutoff: f1` on this design.

@@ -31,3 +31,14 @@ rerun of the axis preparation tool: they are never merged into another axis or d
 candidates are listed in `output/axis_preparation/to_review.csv`. `write --sets` turns the decisions
 into `axes_zh_frame.csv` and `axes_zh_description.csv`. If you edit a reviewed CSV in Excel, save it
 as "CSV UTF-8".
+
+## Axis files in use (23 Nov)
+
+- `axes_zh_v2.csv`: what steps 4-6 score (`axes.file`): `axes_zh_top1000.csv` plus the 23 axes of
+  the provisional frame set that are not among them (1,023 axes). Written with
+  `python tools/prepare_axes.py write --size 1000 --include resources/axes/axes_zh_frame_provisional.csv --out resources/axes/axes_zh_v2.csv`.
+- `axes_zh_top1000.csv`: step 8-2's design B and the `ours` model: the top 1,000 kept axes by spread,
+  leaving out the 67 the review dropped (`axis_decisions.csv`).
+- `axes_zh_frame_provisional.csv`: step 8-2's design A (Cook -> Cook): the 113-axis frame set from the
+  21 Nov review, provisional until the sets are confirmed by hand.
+- `axes_zh.csv`: the old 168 axes, kept so earlier results can be reproduced.

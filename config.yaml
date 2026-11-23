@@ -8,7 +8,9 @@ fetcher:
 output_dir: "output"     # each step writes to its own numbered folder in here
 
 axes:
-  file: "resources/axes/axes_zh.csv"   # any file in resources/axes/ (see its README.md)
+  file: "resources/axes/axes_zh_v2.csv"   # any file in resources/axes/ (see its README.md); v2 (23 Nov) =
+                                        # top 1,000 by spread (minus the review's drops) + the provisional
+                                        # frame set; axes_zh.csv = the old 168. Changing it: rerun steps 4-6
 
 # Axis preparation, a tool (python tools/prepare_axes.py embed | select | write --size N).
 # Not a pipeline step: its result is a normal axis file that axes.file can point to.
@@ -118,13 +120,23 @@ frames:
                            # false_alarm | precision
   precision_target: 0.7    # only for threshold: precision
   false_alarm: 0.05        # only for threshold: false_alarm
-  designs: [A, B, C]       # A Cook train+dev -> Cook test (coders); B ours k-fold (models);
-                           # C Cook -> ours
+  designs: [A, B]          # A Cook train+dev -> Cook test (coders); B ours k-fold (models);
+                           # C Cook -> ours. No pooling (decided 23 Nov)
+  essence: blend           # today | within_topic | blend (decided 23 Nov): within-topic essence pulled
+                           # towards today's by W / (W + k), see newsbias/frames.py
+  blend_k: estimate        # estimate (empirical Bayes, one k for all frames, per fit) or a number
+  axis_sets:               # axis file per design (subset of axes.file); empty = every scored axis
+    A: "resources/axes/axes_zh_frame_provisional.csv"   # Cook's 217 articles carry ~145 axes at most
+    B: "resources/axes/axes_zh_top1000.csv"
+  final_models: [ours, cook_coders]   # ours (models' labels, B's axes) for step 9; cook_coders (A's
+                           # axes) as the check against human labels; pooled only on request
+  explain_top: 20          # axes listed per frame in frame_essence_top20.csv (first final model)
   cv_folds: 5              # design B
   inner_folds: 5           # out-of-fold training scores for the cut-offs
   min_articles: 5          # a frame needs this many training articles on each side for an essence
   compare_min: 15          # halves comparison: fewer articles with the frame in a half = thin
-  random_sets: 100         # random word-pair axis sets for the baseline
+  random_sets: 20          # random word-pair axis sets for the baseline (as many axes as the design's set;
+                           # 20 since 1,000-axis sets are slow)
   eval_bootstrap: 1000     # resamples of the test articles for the evaluation intervals
   bootstrap: 500           # resamples for the d intervals and the halves comparison
   permutations: 2000       # label shuffles for the significance test

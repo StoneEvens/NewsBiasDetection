@@ -441,12 +441,15 @@ def run_select(cfg):
     return {"pool": len(pool), "kept": len(kept_df), "sizes": rows}
 
 
-def write_axes(cfg, size):
-    """Write the top-`size` kept axes (by spread) as an axis file."""
+def write_axes(cfg, size, out=None, include=()):
+    """Write the top-`size` kept axes (by spread) as an axis file, leaving out axes decided 'drop'.
+    `include`: axis files whose axes are added after them (those already in are not repeated), so
+    one file can hold every axis the pipeline scores. `out` defaults to output_file."""
     s = settings(cfg)
-    out = cfg.tool_dir("axis_preparation")
-    c = pd.read_csv(out / "candidates.csv", encoding="utf-8-sig", dtype={"label_left": str})
-    k = c[c["stage"] == "kept"].sort_values("spread_rank").head(size)
+    c = pd.read_csv(cfg.tool_dir("axis_preparation") / "candidates.csv", encoding="utf-8-sig",
+                    dtype={"label_left": str})
+    dropped = set(read_decisions(cfg.path(s["decisions_file"])).query("decision == 'drop'")["axis_id"])
+    k = c[(c["stage"] == "kept") & ~c["axis_id"].isin(dropped)].sort_values("spread_rank").head(size)
     base = load_axes(cfg.path(s["base_axes"])).set_index("axis_id")
     rows = []
     for _, r in k.iterrows():
@@ -454,10 +457,19 @@ def write_axes(cfg, size):
         rows.append({"axis_id": r["axis_id"], "left": r["left"], "right": r["right"],
                      "label_left": "" if lab is None else lab.get("label_left", ""),
                      "label_right": "" if lab is None else lab.get("label_right", "")})
-    path = cfg.path(s["output_file"])
+    have = {r["axis_id"] for r in rows}
+    added = 0
+    for f in include:
+        for _, r in load_axes(cfg.path(f)).iterrows():
+            if r["axis_id"] not in have:
+                rows.append({c_: r.get(c_, "") for c_ in ("axis_id", "left", "right", "label_left", "label_right")})
+                have.add(r["axis_id"])
+                added += 1
+    path = cfg.path(out or s["output_file"])
     pd.DataFrame(rows).to_csv(path, index=False, encoding="utf-8-sig")
     load_axes(path)
-    log.info("Wrote %d axes to %s", len(rows), path)
+    log.info("Wrote %d axes to %s (top %d by spread, %d dropped in review left out, %d added from %s)",
+             len(rows), path, len(k), len(dropped), added, ", ".join(map(str, include)) or "none")
     return path
 
 
