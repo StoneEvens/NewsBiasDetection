@@ -60,7 +60,7 @@ def split_values(rows):
     return [f"split 只能是 train、valid、test，出現 {sorted(bad)}"] if bad else []
 
 
-def split_ratio(rows, target=(0.70, 0.15, 0.15), tol=0.02):
+def split_ratio(rows, target=(0.70, 0.20, 0.10), tol=0.02):   # D-018：依時間切 70/20/10
     n = len(rows) or 1
     c = Counter(r["split"] for r in rows)
     errs = []

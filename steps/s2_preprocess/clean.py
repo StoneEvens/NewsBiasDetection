@@ -1,4 +1,7 @@
-"""S2 (clean) (python run.py clean): remove text that comes from the outlet's page, not its reporting.
+"""S2 原型清理（棨翔）。S2 的交付已改用 lines.py（D-018）；這裡的 clean_articles 等函式仍是
+公開介面，S4 用它處理 Cook 的文章。以下為原型說明。
+
+S2 (clean): remove text that comes from the outlet's page, not its reporting.
 
 Outlets attach standard text to many articles (crisis-hotline and anti-violence notices,
 investment-risk disclaimers, app promotions, donation appeals) and name themselves. These

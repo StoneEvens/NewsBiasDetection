@@ -9,9 +9,18 @@ fetcher:                   # S1 reads the news collector's database (a tool: too
   dir: "tools/news_collection"     # its code decides which articles are usable
   database: "data/news_collection/news.sqlite"   # opened read-only; a copy of the collector's database (data/ is gitignored)
 
-preprocess:                # S2 deliverable (python -m steps.s2_preprocess.run deliver)
-  deliver_version: 1       # s2_articles_v<this>.jsonl; raise it when the content changes
-  seed: 42                 # split: 70/15/15 by dup_group, stratified by outlet x month (handed off to S2)
+preprocess:                # S2 deliverable (python -m steps.s2_preprocess.run deliver); rules in D-018
+  deliver_version: 2       # s2_articles_v<this>.jsonl; raise it when the content changes
+  seed: 42
+  exclude_outlets: ["udn"] # UDN's site no longer serves articles from before about 2022-08
+  include_title: false     # S2 segments the cleaned text only (s2_articles.tokens = text); overrides segmentation.include_title
+  split_ratios: [0.70, 0.20, 0.10]   # train / valid / test, by publish month (time order)
+  split_cuts: ["2025-03", "2026-05"] # first valid month, first test month (fixed; null = from split_ratios)
+  dedup:                   # dup_group: char n-gram Jaccard >= threshold, published <= max_days apart
+    threshold: 0.8
+    max_days: 3
+    shingle: 5
+    min_chars: 50
 
 axes:
   file: "steps/s5_microframe/resources/axes/axes_zh_v2.csv"   # any file in steps/s5_microframe/resources/axes/ (see its README.md); v2 (23 Nov) =
@@ -43,6 +52,11 @@ load:
   seed: 42               # fixed random order per month and outlet: a larger per_month keeps these
 
 cleaning:
+  # S2 (lines.py, D-018): a line of at most line_max_chars characters that appears in at least
+  # line_min_articles articles of the same outlet is a template line and is removed.
+  line_max_chars: 150
+  line_min_articles: 10
+  # The settings below are the prototype's (clean.py), used by S4 for Cook's articles.
   media_names_file: "steps/s2_preprocess/resources/cleaning/media_names.txt"       # replaced by "outletname"
   byline_patterns_file: "steps/s2_preprocess/resources/cleaning/byline_patterns.tsv"
   notice_types_file: "steps/s2_preprocess/resources/cleaning/notice_types.tsv"     # labels for removed templates
@@ -58,7 +72,7 @@ segmentation:
   model: bert-base       # CKIP model: bert-base (most accurate) | albert-base | albert-tiny (fastest)
   device: 0              # GPU index; -1 = CPU (much slower)
   batch_size: 32         # lower it if the GPU runs out of memory
-  include_title: true    # segment the title and text together (title first)
+  include_title: true    # segment the title and text together (title first); S4 (Cook). S2 uses preprocess.include_title
   chunk_size: 500        # articles per saved batch; an interrupted run continues from here
   examples_per_outlet: 5 # articles per outlet in examples.csv
 
