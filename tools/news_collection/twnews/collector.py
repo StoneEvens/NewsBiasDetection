@@ -79,12 +79,28 @@ TAIGI_NOTE = re.compile(r"[（(][^（()）]{0,25}(?:台|臺)(?:語)?文[^（()�
 # stories without a section, where PTS's Taigi stories end up (the note is missing on ~1 in 20).
 TAIGI_WORDS = re.compile(r"佇|毋|袂|佮|攏|咧|恁|囡仔|查埔|查某|翁仔某|𤆬|揣|佳哉|煞|捌")
 TAIGI_WORDS_PER_1000 = 2.0
+# Stricter markers that also apply to stories *with* a section: PTS's 2021 Taigi stories carry a
+# section (環境, 政治 ...) and no note. These are Taigi function words / morphemes that Mandarin
+# news practically never uses; look-aheads drop Mandarin compounds (毋庸, 咱們, 攏絡, 賦予人民).
+# Mandarin quotes occasionally contain one or two of them (嘛 in 幹嘛, 攏 + 嘛 in a column), so
+# the rule needs several *different* markers. Tuned on the 2021-01/02 samples of all outlets:
+# no non-PTS article had more than 2 distinct markers, nor 2 at a density of 2.5 per 1000 chars.
+TAIGI_MARKERS = re.compile(
+    r"佇|袂|佮|毋(?!庸|寧)|咱(?!們)|穢|湠|遐|嘛|攏(?!絡)|个|囝|啥物|按呢|這馬|今仔日|佳哉|查某|"
+    r"查埔|囡仔|𤆬|恁|猶閣|閣再|無法度|真濟|誠濟|足濟|予人(?!民)|代誌|食食|昨昏|暗時|毋過")
+TAIGI_MIN_DISTINCT = 3
+TAIGI_PAIR_PER_1000 = 2.5
 
 
 # 判斷文章是否為台語文（以漢字書寫的台語新聞，例如公視台語新聞），這類文章不列入華語樣本。
 def is_taigi(text: Optional[str], section: Optional[str] = None) -> bool:
     text = text or ""
     if TAIGI_NOTE.search(text):
+        return True
+    markers = TAIGI_MARKERS.findall(text)
+    distinct = len(set(markers))
+    if distinct >= TAIGI_MIN_DISTINCT or (
+            distinct == 2 and 1000 * len(markers) / max(1, len(text)) >= TAIGI_PAIR_PER_1000):
         return True
     if section:
         return False
