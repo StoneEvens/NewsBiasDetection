@@ -2,13 +2,17 @@
 
     python -m steps.s7_eval.run E1
     python -m steps.s7_eval.run E2
+    python -m steps.s7_eval.run E4
+    python -m steps.s7_eval.run E6a_topic_control --input topic_control.json
 
-目前接好 E1、E2；其他節點的輸入要等 S4–S6 的格式定案後，由建幃在 INPUTS 補上。
+目前接好 E1、E2、E4、E6a_topic_control，其他節點尚未接線。
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 from steps.s7_eval import NODES, write_metrics
 
@@ -26,17 +30,192 @@ def _e2():
 INPUTS = {"E1": _e1, "E2": _e2}
 
 
+def _e4():
+    from steps.s7_eval.e4_io import load_inputs
+    return load_inputs()
+
+
+INPUTS["E4"] = _e4
+
+
+def _topic_control():
+    from steps.s7_eval.topic_control_io import load_inputs
+    return load_inputs()[0]
+
+
+INPUTS["E6a_topic_control"] = _topic_control
+
+
+def _write_topic_control_delivery(metrics, result, source_path, csv_path, data):
+    from common.contracts import validate
+    from common.io import write_jsonl, write_sidecar
+    from common.paths import data_path, latest_version
+    from steps.s7_eval.e4_io import source_hashes
+
+    rows = [m.row() for m in metrics]
+    errors = validate("s7_metrics", rows)
+    if errors:
+        raise ValueError("; ".join(errors))
+    try:
+        version = latest_version("s7", "topic_control_metrics") + 1
+    except FileNotFoundError:
+        version = 1
+    typed = data_path("s7", "topic_control_metrics", version)
+    raw = data_path("s7", "topic_control_result", version, "json")
+    if raw.exists():
+        raise FileExistsError(f"{raw} 已存在")
+    payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    write_jsonl(typed, rows)
+    with raw.open("x", encoding="utf-8") as destination:
+        destination.write(payload)
+    code = [Path(__file__).with_name(name) for name in (
+        "run.py", "nodes.py", "topic_control_io.py", "topic_control_checks.py", "e6a_checks.py")]
+    params = {"source_and_code_sha256": source_hashes([source_path, *code]),
+              "min_per_class": result["min_per_class"], "frame_order": result["frame_names"],
+              "split_or_scope": data.get("scope", data.get("split", "unspecified")),
+              "data_kind": data.get("data_kind", "unspecified")}
+    issues = ["來源須預先對齊同一文章與框架欄序；單一 ID 清單不能證明上游實際對齊。",
+              "不訓練模型、不調 threshold；只降低 Topic R² 不代表成功；沒有 paired bootstrap CI。"]
+    for path in (typed, raw, csv_path):
+        write_sidecar(path, params=params, n_rows=result["total"] if path == raw else len(rows),
+                      checks=["s7_metrics 契約通過；完整 result 格式與 evaluation_v2 相同"], known_issues=issues)
+    print(f"已寫入型別化交付檔 {typed}")
+    print(f"已寫入完整結果 {raw}")
+
+
+def _write_e2_delivery(metrics, source_path):
+    from common.contracts import validate
+    from common.io import write_jsonl, write_sidecar
+    from common.paths import data_path, latest_version
+
+    rows = [m.row() for m in metrics]
+    errors = validate("s7_metrics", rows)
+    if errors:
+        raise ValueError("; ".join(errors))
+    try:
+        version = latest_version("s7", "e2_metrics") + 1
+    except FileNotFoundError:
+        version = 1
+    typed = data_path("s7", "e2_metrics", version)
+    raw = data_path("s7", "e2_result", version, "json")
+    result = {m.metric: m.value for m in metrics if m.metric != "human_agreement"}
+    result["interpretation"] = next(m.note for m in metrics if m.metric == "alpha")
+    # 先檢查成對交付檔，避免覆蓋已存在的原始結果。
+    if raw.exists():
+        raise FileExistsError(f"{raw} 已存在")
+    write_jsonl(typed, rows)
+    with raw.open("x", encoding="utf-8") as output:
+        json.dump(result, output, ensure_ascii=False, indent=2, allow_nan=False)
+        output.write("\n")
+    params = {"input": str(source_path) if source_path else "S3 load_topics() 最新交付檔",
+              "function": "E2 nominal alpha 與 evaluation_v2.s3_eval 相同",
+              "consensus_denominator": "all input rows, including missing labels"}
+    for path in (typed, raw):
+        write_sidecar(path, params=params, n_rows=int(result["total"]),
+                      checks=["s7_metrics 契約通過"],
+                      known_issues=["alpha 的參考區間不是研究及格線；一致性不等於分類正確率。"])
+    print(f"已寫入型別化交付檔 {typed}")
+    print(f"已寫入與 evaluation_v2 同欄位的結果 {raw}")
+
+
+def _write_e4_delivery(metrics, inputs, csv_path, result):
+    from common.contracts import validate
+    from common.io import write_jsonl, write_sidecar
+    from common.paths import data_path, latest_version
+    from steps.s7_eval.e4_io import source_hashes
+
+    rows = [m.row() for m in metrics]
+    errors = validate("s7_metrics", rows)
+    if errors:
+        raise ValueError("; ".join(errors))
+    try:
+        version = latest_version("s7", "e4_metrics") + 1
+    except FileNotFoundError:
+        version = 1
+    output = data_path("s7", "e4_metrics", version)
+    raw = data_path("s7", "e4_result", version, "json")
+    if raw.exists():
+        raise FileExistsError(f"{raw} 已存在，不能覆蓋完整結果")
+    payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    write_jsonl(output, rows)
+    with raw.open("x", encoding="utf-8") as destination:
+        destination.write(payload)
+    scores = inputs[1]
+    sources = scores["source_files"] + [Path(__file__), Path(__file__).with_name("nodes.py"),
+                                         Path(__file__).with_name("e4_io.py"), Path(__file__).with_name("e4_checks.py")]
+    params = {"feature": "bias", "correlation_threshold": 0.9,
+              "source_and_code_sha256": source_hashes(sources)}
+    issues = ["不驗證框架語意覆蓋、人工合理性或隨機軸優勢；全資料診斷不作選軸調參。"]
+    if scores["expected_article_ids"] is None:
+        issues.append("未提供應計分清單，article_coverage 為 null。")
+    checks = ["s7_metrics 型別與欄位契約通過；不表示研究成功",
+              *[f"{m.metric}: value={m.value}, passed={m.passed}" for m in metrics]]
+    for path in (output, csv_path, raw):
+        write_sidecar(path, params=params, n_rows=result["total"] if path == raw else len(rows),
+                      checks=checks, known_issues=issues)
+    print(f"已寫入型別化交付檔 {output}")
+    print(f"已寫入與 evaluation_v2 同欄位的完整結果 {raw}")
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("node", choices=sorted(NODES))
+    p.add_argument("--input", type=Path, help="E2：JSONL；E6a_topic_control：已對齊模型輸出 JSON")
+    p.add_argument("--min-per-class", type=int, help="Topic Control：覆寫每 Topic×Frame 正負例最低數量，預設 5")
+    p.add_argument("--score-dir", type=Path, help="E4：S5 分數資料夾，預設 <NBD_DATA>/s5/score")
+    p.add_argument("--expected-docs", type=Path, help="E4：應計分文章 CSV，含 doc_id 或 article_id")
     a = p.parse_args(argv)
+    if a.input is not None and a.node not in ("E2", "E6a_topic_control"):
+        p.error("--input 僅供 E2／E6a_topic_control 使用")
+    if a.min_per_class is not None and a.node != "E6a_topic_control":
+        p.error("--min-per-class 僅供 E6a_topic_control 使用")
+    if a.node != "E4" and (a.score_dir is not None or a.expected_docs is not None):
+        p.error("--score-dir 與 --expected-docs 僅供 E4 使用")
     if a.node not in INPUTS:
         print(f"{a.node} 的輸入還沒接好，見 steps/s7_eval/run.py 的 INPUTS")
         return 2
-    metrics = NODES[a.node](*INPUTS[a.node]())
+    try:
+        if a.node == "E6a_topic_control":
+            from steps.s7_eval.topic_control_io import load_inputs
+            inputs, source_path = load_inputs(a.input, a.min_per_class)
+        elif a.node == "E2" and a.input is not None:
+            topics = []
+            with a.input.open(encoding="utf-8-sig") as source:
+                for line_no, line in enumerate(source, 1):
+                    if line.strip():
+                        try:
+                            topics.append(json.loads(line))
+                        except ValueError as exc:
+                            raise ValueError(f"第 {line_no} 行 JSON 格式錯誤：{exc}") from exc
+            inputs = (topics,)
+        elif a.node == "E4" and (a.score_dir is not None or a.expected_docs is not None):
+            from steps.s7_eval.e4_io import load_inputs
+            inputs = load_inputs(a.score_dir, a.expected_docs)
+        else:
+            inputs = INPUTS[a.node]()
+        if a.node == "E4":
+            # 先保留完整 dict，再轉成 Metric；相關矩陣只計算一次。
+            from steps.s7_eval.nodes import Metric, evaluate_e4
+            result = evaluate_e4(inputs[0], inputs[1])
+            metrics = [Metric(**row) for row in result["metrics"]]
+        elif a.node == "E6a_topic_control":
+            from steps.s7_eval.nodes import evaluate_topic_control, topic_control_metrics
+            result = evaluate_topic_control(inputs[0])
+            metrics = topic_control_metrics(result)
+        else:
+            metrics = NODES[a.node](*inputs)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        p.error(str(exc))
     for m in metrics:
         print(f"{m.node}\t{m.metric}\t{m.value}\tpassed={m.passed}")
-    print(f"已寫入 {write_metrics(metrics, a.node)}")
+    output = write_metrics(metrics, a.node)
+    print(f"已寫入 {output}")
+    if a.node == "E4":
+        _write_e4_delivery(metrics, inputs, output, result)
+    elif a.node == "E2":
+        _write_e2_delivery(metrics, a.input)
+    elif a.node == "E6a_topic_control":
+        _write_topic_control_delivery(metrics, result, source_path, output, inputs[0])
     return 0
 
 

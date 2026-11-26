@@ -1,0 +1,13 @@
+{
+  "data_kind": "synthetic_example_not_research_results",
+  "scope": "synthetic",
+  "article_ids": ["demo_1", "demo_2", "demo_3", "demo_4"],
+  "frame_names": ["Economic"],
+  "topics": ["a", "a", "b", "b"],
+  "real": [[0], [1], [0], [1]],
+  "base_scores": [[0], [1], [10], [11]],
+  "tc_scores": [[0], [1], [0], [1]],
+  "base_pred": [[0], [1], [1], [1]],
+  "tc_pred": [[0], [1], [0], [1]],
+  "min_per_class": 1
+}
