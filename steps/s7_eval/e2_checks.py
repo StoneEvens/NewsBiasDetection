@@ -86,4 +86,3 @@ def s3_eval(s3_topics_v1):
         "alpha": alpha,
         "interpretation": interpretation,
     }
-
