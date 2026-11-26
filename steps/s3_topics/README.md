@@ -8,9 +8,22 @@
 | 輸出 | `s3_topics_v<版本>.jsonl` |
 | 公開介面 | `load_topics()`、`in_scope_ids()` |
 | 評估節點 | E2 |
-| 怎麼跑 | `python -m steps.s3_topics.run [--limit N]`（需要 LM Studio） |
+| 怎麼跑 | `python -m steps.s3_topics.run cap`（兩個模型，需要 vLLM）；`python -m steps.s3_topics.run deliver`（交付檔與 `topics.csv`） |
 
 規格以協作規範第 3 節與 `common/contracts.py` 為準；方法細節見方法定稿第 3 節。
 目前進度看 repo 根目錄的 `STATUS.md`，細節看 `worklog/` 裡步驟代碼為 `s3` 的紀錄。
 
-原型（棨翔）：全部主題（D-007），主題清單在 `resources/topics/topics.tsv`。輸出 `output/s3/topics.csv` 與契約欄位不同（D-017）。公開介面另有給 S4 用的 `LMStudio`、`label_all`。
+現行做法（D-019）：CAP 主要議題（`resources/cap/categories.json`，codebook 頁面列出的 20 個主要議題加上另加的 0「無政策議題／其他」），每篇由兩個模型各標一次：
+
+| 欄位 | 內容 |
+|---|---|
+| `cap_code_gpt` | openai/gpt-oss-20b（`reasoning_effort: low`）的代碼，無效為 null |
+| `cap_code_gemma` | google/gemma-4-31B-it（QAT w4a16，thinking 關閉）的代碼 |
+| `cap_code`、`cap_label` | 兩者一致時的代碼與中文名稱，否則 null |
+| `agree` | 兩者一致 |
+| `in_scope` | 一律 true（全部主題，D-007） |
+| `analysis_value` | null（暫不使用） |
+
+模型由 vLLM 提供（OpenAI 相容 API，`config.yaml` 的 `cap.models`）。答案存在 `output/s3/cap/labels_<key>.jsonl`，重跑只問還沒有答案的文章。`deliver` 另寫 `output/s3/topics.csv`（原型格式，`group` = `cap_label`）給 S4 分組。
+
+原型（棨翔）：每篇一個自訂主題，`resources/topics/topics.tsv`、`topics.py`（`run topics`，需要 LM Studio）。公開介面另有給 S4 用的 `LMStudio`、`label_all`。

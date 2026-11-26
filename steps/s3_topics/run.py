@@ -1,12 +1,15 @@
-"""S3：每篇文章一個主題（本機語言模型，LM Studio；output/s3/）。
+"""S3：主題分類（output/s3/）。
 
-    python -m steps.s3_topics.run [--limit N]"""
+    python -m steps.s3_topics.run cap [--limit N]   兩個模型的 CAP 主要議題（vLLM，D-019）
+    python -m steps.s3_topics.run deliver           交付檔 s3_topics_v<版本>.jsonl 與給 S4 的 topics.csv
+    python -m steps.s3_topics.run topics [--limit N]  原型：每篇一個主題（LM Studio）"""
 import sys
 
 from common.runner import main
-from steps.s3_topics import run_topics
+from steps.s3_topics import run_cap, run_deliver, run_topics
 
-PARTS = {"topics": lambda cfg, limit: run_topics(cfg, limit=limit)}
+PARTS = {"cap": lambda cfg, limit: run_cap(cfg, limit=limit), "deliver": lambda cfg, limit: run_deliver(cfg),
+         "topics": lambda cfg, limit: run_topics(cfg, limit=limit)}
 
 if __name__ == "__main__":
-    sys.exit(main(PARTS, __doc__))
+    sys.exit(main(PARTS, __doc__, default=["cap", "deliver"]))

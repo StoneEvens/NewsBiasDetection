@@ -107,6 +107,19 @@ cook:
   byline_patterns_file: "steps/s4_frames/resources/cleaning/byline_patterns_cook.tsv"
   examples_per_outlet: 3   # articles per outlet in examples.csv
 
+cap:                       # S3 (python -m steps.s3_topics.run cap | deliver); rules in D-019
+  categories_file: "steps/s3_topics/resources/cap/categories.json"   # CAP major topics + 0 (no policy topic)
+  max_chars: 3000          # characters of the cleaned text shown after the title
+  concurrency: 48          # requests kept open at once (vLLM batches them)
+  timeout: 300
+  models:                  # served by vLLM (OpenAI API); key = labels_<key>.jsonl in output/s3/cap/
+    - {key: gptoss, model: "openai/gpt-oss-20b", base_url: "http://localhost:8011/v1", reasoning: low}
+    - {key: gemma, model: "google/gemma-4-31B-it", base_url: "http://localhost:8012/v1", reasoning: none}
+  deliver:
+    version: 1             # s3_topics_v<this>.jsonl; raise it when the content changes
+    gpt: gptoss            # which model key fills cap_code_gpt
+    gemma: gemma           # ... and cap_code_gemma
+
 topics:
   # S3 (topics): one topic per article from one shared list, for our articles and the Cook ones,
   # chosen by a local language model in LM Studio (start its server first).
