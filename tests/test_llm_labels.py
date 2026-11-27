@@ -220,3 +220,12 @@ def test_sample_by_month_prefers_labelled_and_grows():
     s6 = sample_by_month(docs, 6, 42, prefer)
     assert set(s4["doc_id"]) <= set(s6["doc_id"])                 # nested: growing keeps the rest
     assert len(sample_by_month(docs, 50, 42)) == 40               # never more than a month has
+
+
+def test_per_month_all_and_reasoning_effort_pass_through():
+    # D-020: "all" means every article S5 scored; a number keeps the monthly sample
+    assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": "all"}})["per_month"] == "all"
+    assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": 500}})["per_month"] == 500
+    s = settings({"llm_labels": {"models": [{"model": "openai/gpt-oss-20b", "think": True,
+                                             "reasoning_effort": "low"}]}})
+    assert s["models"][0]["reasoning_effort"] == "low"

@@ -164,6 +164,8 @@ class LMStudio:
         # off when the config says so (models with no thinking switch, e.g. GLM-Z1, which LM Studio
         # warns about on every request), or once the model rejects the setting
         self.send_reasoning = bool(t.get("send_reasoning", True))
+        # openai API only: sent as is when set (gpt-oss on vLLM: low | medium | high; D-020)
+        self.reasoning_effort = t.get("reasoning_effort")
         if self.api not in ("native", "openai"):
             raise ValueError(f"{section}.api must be native or openai")
         self.root = self.base[:-3] if self.base.endswith("/v1") else self.base
@@ -223,6 +225,8 @@ class LMStudio:
                              {"role": "user", "content": user + ("" if self.think else "\n/no_think")}]}
         if self.response_format:
             body["response_format"] = self.response_format(ids)
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         if not self.think:   # servers that pass template options on switch thinking off this way
             body["chat_template_kwargs"] = {"enable_thinking": False}
         r = self.requests.post(f"{self.base}/chat/completions", json=body, timeout=self.timeout)

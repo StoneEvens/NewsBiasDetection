@@ -208,7 +208,9 @@ def settings(cfg):
         "sample_size": int(get("sample_size", 274)),
         "sample_seed": int(get("sample_seed", 42)),
         "sample_base": int(get("sample_base", 274)),
-        "per_month": int(f["per_month"]) if f.get("per_month") else None,
+        # "all" = every article S5 scored, no sampling (D-020); a number = Plan 1b's monthly sample
+        "per_month": "all" if str(f.get("per_month")).lower() == "all" else
+                     (int(f["per_month"]) if f.get("per_month") else None),
         "present_at": int(get("present_at", 2)),
         "vote": str(f.get("vote", "mean")),
         "cutoff": str(f.get("cutoff", "share")),
@@ -269,7 +271,9 @@ def gather(cfg, s):
     out = {"cook": cook}
     if "ours" in s["sets"]:
         ours = pd.read_csv(cfg.step_dir("score") / "docs.csv", encoding="utf-8-sig")
-        if s["per_month"]:
+        if s["per_month"] == "all":
+            log.info("Our articles: all %d that S5 scored (per_month: all)", len(ours))
+        elif s["per_month"]:
             if "month" not in ours:
                 raise RuntimeError("output/s5/score/docs.csv has no month column; rerun 'python run.py score'")
             lab = cfg.step_dir("llm_labels") / "labels_ours.csv"
@@ -300,6 +304,8 @@ def make_client(s, m):
     t.update(model=m["model"], think=m["think"], send_reasoning=m["send_reasoning"],
              max_tokens=s["think_max_tokens"] if m["think"] else s["max_tokens"],
              timeout=s["think_timeout"] if m["think"] else s["timeout"])
+    if m.get("reasoning_effort"):        # gpt-oss on vLLM (openai API): D-020
+        t["reasoning_effort"] = m["reasoning_effort"]
     return T.LMStudio(t, system=SYSTEM, fmt=answer_format([]), response_format=False, section="llm_labels")
 
 
