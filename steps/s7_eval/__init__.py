@@ -10,6 +10,7 @@
     write_metrics(rows, "E1")
 
 或用命令列：python -m steps.s7_eval.run E1
+E4 已接上 S5 矩陣檢查：python -m steps.s7_eval.run E4
 """
 from __future__ import annotations
 
@@ -28,9 +29,9 @@ def write_metrics(metrics: list[Metric], tag: str) -> Path:
 
     正式的 s7_metrics_v1.csv 由建幃在 S7b 彙整，不在這裡產生。
     """
-    out = data_root() / "s7" / "runs" / f"{datetime.now():%Y%m%d_%H%M}_{tag}.csv"
+    out = data_root() / "s7" / "runs" / f"{datetime.now():%Y%m%d_%H%M%S_%f}_{tag}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8", newline="") as f:
+    with open(out, "x", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
         for m in metrics:

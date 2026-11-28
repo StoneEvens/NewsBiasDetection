@@ -1,4 +1,4 @@
-"""評估節點 E1–E6b（方法定稿第 7 節）。
+"""評估節點 E1–E6c（方法定稿第 7 節）。
 
 設計原則：評估放在流程裡，不是最後才檢查。每個步驟的負責人在交付前自己跑對應節點，
 結果寫進 s7_metrics 格式，在週一主會一起看。
@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 @dataclass
 class Metric:
     """s7_metrics 的一列。"""
-    node: str                 # E1、E2、E3、E4、E5、E6a、E6b
+    node: str                 # E1、E2、E3、E4、E5、E6a、E6b、E6c
     metric: str               # 指標名稱，例如 kappa、f1_macro、dup_rate
     value: float | None
     threshold: float | None = None
@@ -49,16 +49,28 @@ def e1_data_usable(articles: list[dict]) -> list[Metric]:
 
 # ---------------------------------------------------------------- E2 主題分類可信（S3，士瑋）
 def e2_topic_reliable(topics: list[dict], human_sample: list[dict] | None = None) -> list[Metric]:
-    """依 CAP codebook 分類準確。human_sample：人工抽樣標注，每列 article_id、cap_code。"""
-    n = len(topics)
-    agree = sum(1 for t in topics if t["agree"])
-    out = [Metric("E2", "model_agreement", agree / n if n else None, n=n,
-                  note="GPT 與 Gemma 主要議題代碼一致的比例")]
+    """與 evaluation_v2.s3_eval 對齊：雙模型 nominal alpha、全樣本共識率與計數。
+
+    不使用已合併的 agree/cap_code 欄位代替兩模型標籤。
+    human_sample 保留為可選的額外人工比較，不影響上述六個指標。
+    """
+    from steps.s7_eval.e2_checks import s3_eval
+    for line, row in enumerate(topics, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"第 {line} 筆必須是 object")
+        for key in ("cap_code_gpt", "cap_code_gemma"):
+            if key not in row or (row[key] is not None and type(row[key]) is not int):
+                raise ValueError(f"第 {line} 筆的 {key} 必須存在，值為整數或 null")
+    result = s3_eval(topics)
+    out = [Metric("E2", name, result[name],
+                  n=result["valid_count"] if name == "alpha" else result["total"],
+                  note=result["interpretation"] if name == "alpha" else
+                  "與 evaluation_v2 一致；共識率分母包含缺值文章；一致性不等於分類正確率")
+           for name in ("total", "valid_count", "missing_count", "consensus_count", "consensus_rate", "alpha")]
     if human_sample:
         final = {t["article_id"]: t["cap_code"] for t in topics}
         hits = [final.get(h["article_id"]) == h["cap_code"] for h in human_sample]
         out.append(Metric("E2", "human_agreement", sum(hits) / len(hits), n=len(hits)))
-    # TODO（建幃定案）：門檻
     return out
 
 
@@ -69,9 +81,21 @@ def e3_frames_reliable(frames_llm: list[dict], gold: list[dict]) -> list[Metric]
 
 
 # ---------------------------------------------------------------- E4 語意軸品質（S5）
+def evaluate_e4(axes, scores):
+    """保留完整診斷結果，供 CLI 寫 JSON；與節點共用同一次計算邏輯。"""
+    from steps.s7_eval.e4_checks import e4
+    return e4(scores["values"], scores["article_ids"], axes,
+              scores.get("expected_article_ids"), feature="bias")
+
+
 def e4_axes_quality(axes, scores, frames_llm) -> list[Metric]:
-    """語意軸覆蓋各框架、彼此不重複，且比隨機軸更好解釋。候選：區分軸數、軸間相關、隨機詞對軸比較。"""
-    raise NotImplementedError("建幃定案衡量方式後實作")
+    """診斷 S5 分數可用性與冗餘，不宣稱已驗證框架語意覆蓋或人工合理性。
+
+    scores 是 S7 adapter 提供的 values、article_ids、expected_article_ids mapping。
+    保留 frames_llm 參數以相容公開簽名；此診斷不使用框架標籤。
+    """
+    result = evaluate_e4(axes, scores)
+    return [Metric(**row) for row in result["metrics"]]
 
 
 # ---------------------------------------------------------------- E5 框架輪廓具代表性（S6）
@@ -93,8 +117,43 @@ def e6b_explanations(predictions, contributions) -> list[Metric]:
     raise NotImplementedError("建幃定案衡量方式後實作")
 
 
+def evaluate_topic_control(data):
+    """完整回傳格式與 evaluation_v2.topic_control 相同，額外來源資訊留在 sidecar。"""
+    from steps.s7_eval.topic_control_checks import topic_control
+    return topic_control(**{key: data[key] for key in (
+        "base_scores", "tc_scores", "real", "topics", "base_pred", "tc_pred")},
+        frame_names=data.get("frame_names"), min_per_class=data.get("min_per_class", 5))
+
+
+def topic_control_metrics(result):
+    """將彙整及逐框架指標轉成 S7 Metric，不丟棄完整 JSON。"""
+    out = []
+    for group in ("baseline", "topic_controlled", "delta", "label_reference"):
+        for key, value in result[group].items():
+            if key not in ("total", "per_frame_f1"):
+                out.append(Metric("E6c", f"{group}.{key}", value, n=result["total"],
+                                  note="與 evaluation_v2 相同；delta=控制後減原始，未設定成功門檻"))
+    for row in result["per_frame"]:
+        for group in ("baseline", "topic_controlled", "delta"):
+            for key, value in row[group].items():
+                out.append(Metric("E6c", f"{group}.{key}.{row['frame']}", value,
+                                  n=result["total"], note="逐框架指標；未定義保留 null"))
+    for key in ("within_topic_valid_groups", "within_topic_excluded_groups"):
+        out.append(Metric("E6c", key, result[key], n=result["total"]))
+    return out
+
+
+def e6c_topic_control(data) -> list[Metric]:
+    return topic_control_metrics(evaluate_topic_control(data))
+
+
+# 保留舊 Python 函式名稱供既有 import 使用，CLI／Metric 統一使用 E6c。
+e6a_topic_control = e6c_topic_control
+
+
 NODES = {
     "E1": e1_data_usable, "E2": e2_topic_reliable, "E3": e3_frames_reliable,
     "E4": e4_axes_quality, "E5": e5_profiles_representative,
     "E6a": e6a_test_performance, "E6b": e6b_explanations,
+    "E6c": e6c_topic_control,
 }
