@@ -815,6 +815,14 @@ def test_taigi_stories_are_recognised():
     assert not is_taigi(feature, None)           # no section, but plain Mandarin: kept
     assert not usable(len(note1), "標題", "zh-hant", note1, "生活")
     assert usable(len(mandarin), "標題", "zh-tw", mandarin, "社會")
+    # 2021 PTS Taigi stories have a section and no note: caught by distinct Taigi markers.
+    sectioned = ("H5N8禽流感穢來歐亞 高雄有渡鳥仔屎驗出病毒 舊年年底禽流感佇歐洲和亞洲開始湠，"
+                 "日本和韓國有袂少雞佮鴨，因為感染予人撲殺。") * 2
+    assert is_taigi(sectioned, "環境")
+    # Mandarin with one or two stray markers (幹嘛, a quoted 攏/嘛) stays Mandarin.
+    quote = ("中小學延後開學，家長在群組問：延4天幹嘛、又要延？教育局表示，各校攏會配合。"
+             + "相關措施將另行公布，請家長留意學校通知與後續安排，並注意孩童健康狀況。" * 30)
+    assert not is_taigi(quote, "生活") and not is_taigi(quote, None)
 
 
 # 測試補抽：先前樣本中後來被判定無效的文章（例如台語文）會被補上，其餘有效樣本直接沿用，不重新抓取。

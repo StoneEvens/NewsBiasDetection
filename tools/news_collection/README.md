@@ -265,7 +265,10 @@ counts toward a day's (pilot) or week's (dataset) quota only if it meets all of 
   recognised by PTS's note 「（新聞標題、導言為台語文）」 / 「(這條新聞標題、內容是台文)」, or, for
   stories without a section (where PTS's Taigi stories end up), by typical Taigi words
   (佇、毋、袂、佮、攏…). On January 2026 this caught all 31 Taigi stories in the sample, and
-  no Mandarin story from any outlet.
+  no Mandarin story from any outlet. PTS's 2021 Taigi stories carry a section and no note, so
+  a stricter check applies to every story: at least 3 *different* Taigi markers (佇、袂、佮、咱、
+  湠、今仔日…), or 2 at 2.5+ per 1,000 characters. On the 2021-01/02 samples this caught 94
+  PTS stories and no story from any other outlet.
 - it is not an error page served with status 200 ("soft 404"), recognised by its title or by a
   short body such as "頁面被移除或者是不存在".
 
