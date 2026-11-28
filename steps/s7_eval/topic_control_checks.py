@@ -1,4 +1,4 @@
-"""E6a 補充：Evaluation 完整版 V3 的 Experiment 4（Topic Effect Control）。
+"""E6c：Evaluation 完整版 V3 的 Experiment 4（Topic Effect Control）。
 
 只評估已取得的兩模型輸出，不訓練 Option 2、不調 threshold、不讀寫檔案。
 """
@@ -111,9 +111,9 @@ def topic_control(base_scores, tc_scores, real, topics, base_pred, tc_pred,
     if len(names) != frame_count or any(not isinstance(n, str) or not n.strip() for n in names) or len(set(names)) != frame_count:
         raise ValueError("frame_names 必須是 K 個不重複的非空字串，順序與矩陣一致")
 
-    print("E6a Topic Control：原始模型 F1")
+    print("E6c Topic Control：原始模型 F1")
     base_f1 = f1(base_pred, real)
-    print("\nE6a Topic Control：Topic-controlled 模型 F1")
+    print("\nE6c Topic Control：Topic-controlled 模型 F1")
     tc_f1 = f1(tc_pred, real)
 
     per_frame = []
@@ -171,7 +171,7 @@ def topic_control(base_scores, tc_scores, real, topics, base_pred, tc_pred,
              for key in ("mean_topic_r2", "mean_roc_auc", "micro_f1", "macro_f1", "within_topic_auc")}
     label_r2 = [r["label_topic_r2"] for r in per_frame]
 
-    print("\nE6a：Topic Control 比較（差值 = Topic-controlled - Baseline）")
+    print("\nE6c：Topic Control 比較（差值 = Topic-controlled - Baseline）")
     for key in delta:
         print(f"{key}：Baseline={summaries['baseline'][key]}，Topic-controlled={summaries['topic_controlled'][key]}，差值={delta[key]}")
     print(f"Within-topic 有效群組：{len(within_topic)}；排除群組：{len(excluded)}")

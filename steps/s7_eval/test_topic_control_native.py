@@ -32,30 +32,42 @@ class NativeTopicControlTest(unittest.TestCase):
 
     def run_cli(self, *extra):
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            return main(["E6a_topic_control", "--input", str(self.source), *extra])
+            return main(["E6c", "--input", str(self.source), *extra])
 
     def test_full_output_matches_v2_core_and_metric_contract(self):
         self.assertEqual(self.run_cli(), 0)
-        raw = self.root / "s7/s7_topic_control_result_v1.json"
+        raw = self.root / "s7/s7_e6c_result_v1.json"
         result = json.loads(raw.read_text(encoding="utf-8"))
         with redirect_stdout(StringIO()):
             expected = topic_control(**{key: self.data[key] for key in (
                 "base_scores", "tc_scores", "real", "topics", "base_pred", "tc_pred", "min_per_class", "frame_names")})
-            node_metrics = NODES["E6a_topic_control"](self.data)
+            node_metrics = NODES["E6c"](self.data)
         self.assertEqual(result, expected)
-        rows = read_jsonl(self.root / "s7/s7_topic_control_metrics_v1.jsonl")
+        rows = read_jsonl(self.root / "s7/s7_e6c_metrics_v1.jsonl")
         self.assertEqual(rows, [m.row() for m in node_metrics])
         self.assertFalse(validate("s7_metrics", rows))
+        self.assertTrue(all(row["node"] == "E6c" for row in rows))
         self.assertTrue(raw.with_suffix(".md").exists())
         self.assertEqual(len(list((self.root / "s7/runs").glob("*.csv"))), 1)
+        self.assertTrue(next((self.root / "s7/runs").glob("*.csv")).name.endswith("_E6c.csv"))
         original = raw.read_bytes()
         self.assertEqual(self.run_cli(), 0)
         self.assertEqual(raw.read_bytes(), original)
-        self.assertTrue((self.root / "s7/s7_topic_control_result_v2.json").exists())
+        self.assertTrue((self.root / "s7/s7_e6c_result_v2.json").exists())
+
+    def test_node_renamed_and_old_output_files_are_preserved(self):
+        self.assertIn("E6c", NODES)
+        self.assertNotIn("E6a_topic_control", NODES)
+        old = self.root / "s7/s7_topic_control_result_v1.json"
+        old.parent.mkdir()
+        old.write_text('{"legacy": true}', encoding="utf-8")
+        self.assertEqual(self.run_cli(), 0)
+        self.assertEqual(json.loads(old.read_text()), {"legacy": True})
+        self.assertTrue((self.root / "s7/s7_e6c_result_v1.json").exists())
 
     def test_minimum_support_override_preserves_nulls(self):
         self.assertEqual(self.run_cli("--min-per-class", "5"), 0)
-        result = json.loads((self.root / "s7/s7_topic_control_result_v1.json").read_text(encoding="utf-8"))
+        result = json.loads((self.root / "s7/s7_e6c_result_v1.json").read_text(encoding="utf-8"))
         self.assertEqual(result["within_topic_valid_groups"], 0)
         self.assertIsNone(result["delta"]["within_topic_auc"])
         self.assertEqual(result["within_topic_excluded_groups"], 2)
@@ -65,7 +77,7 @@ class NativeTopicControlTest(unittest.TestCase):
         destination.parent.mkdir()
         destination.write_bytes(self.source.read_bytes())
         with redirect_stdout(StringIO()):
-            self.assertEqual(main(["E6a_topic_control"]), 0)
+            self.assertEqual(main(["E6c"]), 0)
 
     def test_bad_ids_and_nonfinite_scores_rejected_before_output(self):
         for key, value in (("article_ids", ["dup"] * 4), ("article_ids", ["one"]),

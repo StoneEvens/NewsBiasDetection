@@ -1,4 +1,4 @@
-"""評估節點 E1–E6b（方法定稿第 7 節）。
+"""評估節點 E1–E6c（方法定稿第 7 節）。
 
 設計原則：評估放在流程裡，不是最後才檢查。每個步驟的負責人在交付前自己跑對應節點，
 結果寫進 s7_metrics 格式，在週一主會一起看。
@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 @dataclass
 class Metric:
     """s7_metrics 的一列。"""
-    node: str                 # E1、E2、E3、E4、E5、E6a、E6b
+    node: str                 # E1、E2、E3、E4、E5、E6a、E6b、E6c
     metric: str               # 指標名稱，例如 kappa、f1_macro、dup_rate
     value: float | None
     threshold: float | None = None
@@ -131,25 +131,29 @@ def topic_control_metrics(result):
     for group in ("baseline", "topic_controlled", "delta", "label_reference"):
         for key, value in result[group].items():
             if key not in ("total", "per_frame_f1"):
-                out.append(Metric("E6a_topic_control", f"{group}.{key}", value, n=result["total"],
+                out.append(Metric("E6c", f"{group}.{key}", value, n=result["total"],
                                   note="與 evaluation_v2 相同；delta=控制後減原始，未設定成功門檻"))
     for row in result["per_frame"]:
         for group in ("baseline", "topic_controlled", "delta"):
             for key, value in row[group].items():
-                out.append(Metric("E6a_topic_control", f"{group}.{key}.{row['frame']}", value,
+                out.append(Metric("E6c", f"{group}.{key}.{row['frame']}", value,
                                   n=result["total"], note="逐框架指標；未定義保留 null"))
     for key in ("within_topic_valid_groups", "within_topic_excluded_groups"):
-        out.append(Metric("E6a_topic_control", key, result[key], n=result["total"]))
+        out.append(Metric("E6c", key, result[key], n=result["total"]))
     return out
 
 
-def e6a_topic_control(data) -> list[Metric]:
+def e6c_topic_control(data) -> list[Metric]:
     return topic_control_metrics(evaluate_topic_control(data))
+
+
+# 保留舊 Python 函式名稱供既有 import 使用，CLI／Metric 統一使用 E6c。
+e6a_topic_control = e6c_topic_control
 
 
 NODES = {
     "E1": e1_data_usable, "E2": e2_topic_reliable, "E3": e3_frames_reliable,
     "E4": e4_axes_quality, "E5": e5_profiles_representative,
     "E6a": e6a_test_performance, "E6b": e6b_explanations,
-    "E6a_topic_control": e6a_topic_control,
+    "E6c": e6c_topic_control,
 }

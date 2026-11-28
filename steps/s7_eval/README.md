@@ -7,7 +7,7 @@
 | 輸入 | 各步驟交付檔（用各步驟的 load 函式讀） |
 | 輸出 | 每次執行一份 `<NBD_DATA>/s7/runs/*.csv`；S7b 彙整成 `s7_metrics_v1.csv` 與 `s7_eval_report_v1.md` |
 | 公開介面 | `NODES`、`Metric`、`write_metrics()` |
-| 評估節點 | E1–E6b |
+| 評估節點 | E1–E6c |
 | 怎麼跑 | `python -m steps.s7_eval.run E1` |
 
 規格以協作規範第 3 節與 `common/contracts.py` 為準；方法細節見方法定稿第 7 節。
@@ -75,15 +75,17 @@ python -m unittest steps.s7_eval.test_e4_native -v
 
 目前本機只用舊版 168 軸資料驗證原生 CLI，新版 1,023 軸輸出仍待提供。E6a 的 repo 原生指令仍未接線，外部 evaluation_v2 報表稽核入口保留。
 
-## E6a 補充 Topic Control 已接線
+## E6c Topic Control 已接線
 
 在 repo 根目錄執行：
 
 ```bash
-python -m steps.s7_eval.run E6a_topic_control --input /path/to/topic_control.json
+python -m steps.s7_eval.run E6c --input /path/to/topic_control.json
 ```
 
-省略 `--input` 時，讀取 `<NBD_DATA>/s6/s6_topic_control_vN.json` 的最新版本。上游目前尚未自動產生這個檔案，需要先匯出；此命令不會訓練 Topic-controlled 模型，也不會從最終模型 train_scores 推測測試結果。一般 `E6a` 節點仍未接線，本節點是獨立的 E6a 補充。
+省略 `--input` 時，讀取 `<NBD_DATA>/s6/s6_topic_control_vN.json` 的最新版本。上游目前尚未自動產生這個檔案，需要先匯出；此命令不會訓練 Topic-controlled 模型，也不會從最終模型 train_scores 推測測試結果。一般 `E6a` 節點仍未接線，Topic Control 獨立命名為 `E6c`。
+
+自 2026-11-28 起，CLI 節點由 `E6a_topic_control` 改為 `E6c`，Metric 的 node 與 CSV 標籤也統一為 E6c。新結果檔名為 `s7_e6c_metrics_vN.jsonl`／`s7_e6c_result_vN.json`，版本從新名稱的 v1 開始；舊版 topic_control 結果保留，不覆蓋或搬移。輸入的 `s6_topic_control_vN.json` 名稱與內容不變，核心公式與完整 JSON 欄位不變。
 
 輸入 JSON 必須包含以下欄位：
 
@@ -110,25 +112,25 @@ result = topic_control(
 )
 ```
 
-公開統一節點介面為 `NODES["E6a_topic_control"](data)`，data 為上述已讀取 dict，回傳 `list[Metric]`。CLI 只計算一次，同時保存：
+公開統一節點介面為 `NODES["E6c"](data)`，data 為上述已讀取 dict，回傳 `list[Metric]`。CLI 只計算一次，同時保存：
 
-- `<NBD_DATA>/s7/runs/<時間>_E6a_topic_control.csv`：彙整與逐框架 Metric。
-- `<NBD_DATA>/s7/s7_topic_control_metrics_vN.jsonl`：可檢查契約的 typed Metric。
-- `<NBD_DATA>/s7/s7_topic_control_result_vN.json`：與 `evaluation_v2.topic_control()` 完全相同的完整 dict，包含 baseline、topic_controlled、delta、label_reference、per_frame、within_topic、excluded_groups 與 notes。
+- `<NBD_DATA>/s7/runs/<時間>_E6c.csv`：彙整與逐框架 Metric。
+- `<NBD_DATA>/s7/s7_e6c_metrics_vN.jsonl`：可檢查契約的 typed Metric。
+- `<NBD_DATA>/s7/s7_e6c_result_vN.json`：與 `evaluation_v2.topic_control()` 完全相同的完整 dict，包含 baseline、topic_controlled、delta、label_reference、per_frame、within_topic、excluded_groups 與 notes。
 
 各輸出附來源與程式 SHA-256 說明檔，版本遞增、不覆蓋舊結果。`passed` 保持 null，不擅自設定研究成功門檻。AUC 單一類別、常數分數 R²、無符合條件 Within-topic 群組皆依 v2 保存 null；有任一框架 R² 未定義時，全框架 mean_topic_r2 也為 null，另報有效框架平均與數量。
 
 可覆寫輸入的最低樣本數：
 
 ```bash
-python -m steps.s7_eval.run E6a_topic_control --input /path/to/topic_control.json --min-per-class 5
+python -m steps.s7_eval.run E6c --input /path/to/topic_control.json --min-per-class 5
 ```
 
 提供一份 4 篇、1 框架、min_per_class=1 的合成範例，僅供試用，不能當研究結果：
 
 ```bash
-python -m steps.s7_eval.run E6a_topic_control --input steps/s7_eval/examples/topic_control_example.json
-python -m common.check s7_metrics output/s7/s7_topic_control_metrics_v1.jsonl
+python -m steps.s7_eval.run E6c --input steps/s7_eval/examples/topic_control_example.json
+python -m common.check s7_metrics output/s7/s7_e6c_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_topic_control_math steps.s7_eval.test_topic_control_native -v
 ```
 

@@ -3,9 +3,9 @@
     python -m steps.s7_eval.run E1
     python -m steps.s7_eval.run E2
     python -m steps.s7_eval.run E4
-    python -m steps.s7_eval.run E6a_topic_control --input topic_control.json
+    python -m steps.s7_eval.run E6c --input topic_control.json
 
-目前接好 E1、E2、E4、E6a_topic_control，其他節點尚未接線。
+目前接好 E1、E2、E4、E6c，其他節點尚未接線。
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _topic_control():
     return load_inputs()[0]
 
 
-INPUTS["E6a_topic_control"] = _topic_control
+INPUTS["E6c"] = _topic_control
 
 
 def _write_topic_control_delivery(metrics, result, source_path, csv_path, data):
@@ -57,11 +57,11 @@ def _write_topic_control_delivery(metrics, result, source_path, csv_path, data):
     if errors:
         raise ValueError("; ".join(errors))
     try:
-        version = latest_version("s7", "topic_control_metrics") + 1
+        version = latest_version("s7", "e6c_metrics") + 1
     except FileNotFoundError:
         version = 1
-    typed = data_path("s7", "topic_control_metrics", version)
-    raw = data_path("s7", "topic_control_result", version, "json")
+    typed = data_path("s7", "e6c_metrics", version)
+    raw = data_path("s7", "e6c_result", version, "json")
     if raw.exists():
         raise FileExistsError(f"{raw} 已存在")
     payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
@@ -160,22 +160,22 @@ def _write_e4_delivery(metrics, inputs, csv_path, result):
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("node", choices=sorted(NODES))
-    p.add_argument("--input", type=Path, help="E2：JSONL；E6a_topic_control：已對齊模型輸出 JSON")
+    p.add_argument("--input", type=Path, help="E2：JSONL；E6c：已對齊模型輸出 JSON")
     p.add_argument("--min-per-class", type=int, help="Topic Control：覆寫每 Topic×Frame 正負例最低數量，預設 5")
     p.add_argument("--score-dir", type=Path, help="E4：S5 分數資料夾，預設 <NBD_DATA>/s5/score")
     p.add_argument("--expected-docs", type=Path, help="E4：應計分文章 CSV，含 doc_id 或 article_id")
     a = p.parse_args(argv)
-    if a.input is not None and a.node not in ("E2", "E6a_topic_control"):
-        p.error("--input 僅供 E2／E6a_topic_control 使用")
-    if a.min_per_class is not None and a.node != "E6a_topic_control":
-        p.error("--min-per-class 僅供 E6a_topic_control 使用")
+    if a.input is not None and a.node not in ("E2", "E6c"):
+        p.error("--input 僅供 E2／E6c 使用")
+    if a.min_per_class is not None and a.node != "E6c":
+        p.error("--min-per-class 僅供 E6c 使用")
     if a.node != "E4" and (a.score_dir is not None or a.expected_docs is not None):
         p.error("--score-dir 與 --expected-docs 僅供 E4 使用")
     if a.node not in INPUTS:
         print(f"{a.node} 的輸入還沒接好，見 steps/s7_eval/run.py 的 INPUTS")
         return 2
     try:
-        if a.node == "E6a_topic_control":
+        if a.node == "E6c":
             from steps.s7_eval.topic_control_io import load_inputs
             inputs, source_path = load_inputs(a.input, a.min_per_class)
         elif a.node == "E2" and a.input is not None:
@@ -198,7 +198,7 @@ def main(argv=None) -> int:
             from steps.s7_eval.nodes import Metric, evaluate_e4
             result = evaluate_e4(inputs[0], inputs[1])
             metrics = [Metric(**row) for row in result["metrics"]]
-        elif a.node == "E6a_topic_control":
+        elif a.node == "E6c":
             from steps.s7_eval.nodes import evaluate_topic_control, topic_control_metrics
             result = evaluate_topic_control(inputs[0])
             metrics = topic_control_metrics(result)
@@ -214,7 +214,7 @@ def main(argv=None) -> int:
         _write_e4_delivery(metrics, inputs, output, result)
     elif a.node == "E2":
         _write_e2_delivery(metrics, a.input)
-    elif a.node == "E6a_topic_control":
+    elif a.node == "E6c":
         _write_topic_control_delivery(metrics, result, source_path, output, inputs[0])
     return 0
 
