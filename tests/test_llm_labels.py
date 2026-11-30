@@ -238,3 +238,17 @@ def test_offline_model_uses_cache_only():
     assert isinstance(c, CacheOnly)
     with pytest.raises(RuntimeError):
         c("prompt", [])
+
+
+def test_deliver_top3_by_strength_and_all():   # D-021
+    from common.frames import FRAME_NAMES
+    from steps.s4_frames.deliver import build_rows
+    row = {"doc_id": "u1", **{f: 0.0 for f in FRAME_NAMES}, **{f"mean_{f}": 0.0 for f in FRAME_NAMES}}
+    for f, m in [("Economic", 2.0), ("Political", 3.0), ("Morality", 2.5), ("Public_opinion", 2.0)]:
+        row[f], row[f"mean_{f}"] = 1.0, m
+    gap = {**row, "doc_id": "u2", "Economic": np.nan}
+    rows, no_vote = build_rows(pd.DataFrame([row, gap]), {"u1": "ltn_a", "u2": "ltn_b"})
+    assert no_vote == 1 and len(rows) == 1
+    assert rows[0]["frames"] == ["Political", "Morality", "Economic"]          # ties: FRAME_KEYS order
+    assert rows[0]["frames_all"] == ["Political", "Morality", "Economic", "Public_opinion"]
+    assert rows[0]["votes"] is None and rows[0]["agreement"] is None

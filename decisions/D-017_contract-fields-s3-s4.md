@@ -1,7 +1,7 @@
 ---
 id: D-017
 title: S3、S4 契約欄位與原型不同（交接待定）
-status: 提議
+status: 已取代（被 D-019、D-021 取代）
 date: 2026-11-24
 decided_by: 彥勳（契約維護）
 steps: [s3, s4]

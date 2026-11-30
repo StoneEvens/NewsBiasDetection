@@ -48,10 +48,20 @@ def test_s2_dup_group_across_splits():
 
 
 def test_s4_frame_codes():
-    rows = [{"article_id": "a", "frames": [1, 16], "votes": {}, "agreement": 1.0},
-            {"article_id": "b", "frames": [1, 2, 3, 4], "votes": {}, "agreement": 0.5}]
+    rows = [{"article_id": "a", "frames": [1, 16], "frames_all": [1, 16], "votes": {}, "agreement": 1.0},
+            {"article_id": "b", "frames": [1, 2, 3, 4], "frames_all": [1, 2, 3, 4], "votes": {}, "agreement": 0.5}]
     errs = validate("s4_frames_llm", rows)
-    assert len(errs) == 2
+    assert len(errs) == 3            # 16 in frames and frames_all; 4 frames in frames (frames_all has no limit)
+
+
+def test_s4_frame_names_and_null_votes():   # D-021
+    rows = [{"article_id": "a", "frames": ["Economic", "Political"], "frames_all": ["Economic", "Political"],
+             "votes": None, "agreement": None},
+            {"article_id": "b", "frames": ["Economic", "Morality", "Political"],
+             "frames_all": ["Economic", "Morality", "Political", "Public_opinion"], "votes": None, "agreement": None}]
+    assert validate("s4_frames_llm", rows) == []
+    rows[0]["frames"] = ["Economy"]
+    assert len(validate("s4_frames_llm", rows)) == 1
 
 
 def test_gold_needs_two_annotators():

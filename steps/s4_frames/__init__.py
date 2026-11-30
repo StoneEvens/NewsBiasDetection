@@ -9,6 +9,7 @@ from common.io import read_jsonl
 from common.paths import data_path, latest_version
 from steps.s4_frames.cook import run_cook
 from steps.s4_frames.llm_labels import coder_labels, run_llm_labels
+from steps.s4_frames.deliver import run_deliver
 
 def _load(name: str, version: int | None = None) -> list[dict]:
     v = version if version is not None else latest_version("s4", name)
@@ -16,7 +17,7 @@ def _load(name: str, version: int | None = None) -> list[dict]:
 
 
 def load_frames_llm(version: int | None = None) -> list[dict]:
-    """讀 s4_frames_llm（LLM 多數決標籤）。"""
+    """讀 s4_frames_llm（兩個模型投票的框架標籤；frames 為強度最高的至多 3 個，frames_all 為全部，D-021）。"""
     return _load("frames_llm", version)
 
 
@@ -25,5 +26,5 @@ def load_gold(version: int | None = None) -> list[dict]:
     return _load("gold", version)
 
 
-__all__ = ["load_frames_llm", "load_gold", "run_llm_labels", "run_cook",
+__all__ = ["load_frames_llm", "load_gold", "run_llm_labels", "run_cook", "run_deliver",
            "coder_labels"]   # Cook 兩位標注者各自的標籤（S6 比較用）

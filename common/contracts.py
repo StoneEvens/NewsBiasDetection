@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Callable
 
-from common.frames import MAX_FRAMES_PER_ARTICLE
+from common.frames import FRAME_NAMES, MAX_FRAMES_PER_ARTICLE
 
 OUTLETS = {"ltn", "setn", "udn", "ctinews", "cna", "pts", "ettoday", "tvbs"}
 SPLITS = {"train", "valid", "test"}
@@ -71,15 +71,22 @@ def split_ratio(rows, target=(0.70, 0.20, 0.10), tol=0.02):   # D-018：依時�
     return errs
 
 
-def frame_codes_valid(key):
+def _frame_ok(c):
+    """框架用名稱（common.frames.FRAME_NAMES，D-005、D-021）；舊的代碼 1–15 仍接受。"""
+    if isinstance(c, str):
+        return c in FRAME_NAMES
+    return isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= 15
+
+
+def frame_codes_valid(key, max_frames=MAX_FRAMES_PER_ARTICLE):
     def check(rows):
         errs = []
         for r in rows:
             codes = r[key]
-            if any(not isinstance(c, int) or not 1 <= c <= 15 for c in codes):
-                errs.append(f"{r['article_id']} 的 {key} 有不在 1–15 的代碼：{codes}")
-            elif len(codes) > MAX_FRAMES_PER_ARTICLE:
-                errs.append(f"{r['article_id']} 的 {key} 超過 {MAX_FRAMES_PER_ARTICLE} 個")
+            if any(not _frame_ok(c) for c in codes):
+                errs.append(f"{r['article_id']} 的 {key} 有不認得的框架（名稱或 1–15 代碼）：{codes}")
+            elif max_frames is not None and len(codes) > max_frames:
+                errs.append(f"{r['article_id']} 的 {key} 超過 {max_frames} 個")
         return errs[:20]
     check.__name__ = f"frame_codes_valid({key})"
     return check
@@ -127,8 +134,11 @@ CONTRACTS: dict[str, Contract] = {
     ),
     "s4_frames_llm": Contract(
         "s4_frames_llm",
-        {"article_id": (STR,), "frames": (LIST,), "votes": (DICT,), "agreement": (FLOAT, INT)},
-        [unique_ids, frame_codes_valid("frames")],
+        # D-021：frames = 強度最高的至多 3 個框架（名稱），frames_all = 所有判定使用的框架；
+        # votes、agreement 尚未定義，暫為 null。
+        {"article_id": (STR,), "frames": (LIST,), "frames_all": (LIST,), "votes": (DICT, NULL),
+         "agreement": (FLOAT, INT, NULL)},
+        [unique_ids, frame_codes_valid("frames"), frame_codes_valid("frames_all", max_frames=None)],
     ),
     "s4_gold": Contract(
         "s4_gold",
