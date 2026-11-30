@@ -229,3 +229,12 @@ def test_per_month_all_and_reasoning_effort_pass_through():
     s = settings({"llm_labels": {"models": [{"model": "openai/gpt-oss-20b", "think": True,
                                              "reasoning_effort": "low"}]}})
     assert s["models"][0]["reasoning_effort"] == "low"
+
+
+def test_offline_model_uses_cache_only():
+    from steps.s4_frames.llm_labels import CacheOnly, make_client
+    s = settings({"topics": {"model": "q"}, "llm_labels": {"models": [{"model": "a", "offline": True}]}})
+    c = make_client(s, s["models"][0])
+    assert isinstance(c, CacheOnly)
+    with pytest.raises(RuntimeError):
+        c("prompt", [])

@@ -9,7 +9,7 @@ commit: 未 commit
 decisions: [D-020_s4-gptoss-all-articles.md]
 ---
 
-# S4 用 gpt-oss-20b 標完 185,257 篇的框架（Cook F1 0.609），並補上 reasoning_effort 與 per_month: all
+# S4 用 gpt-oss-20b 與 gemma-4-31B-it 投票標完 185,257 篇的框架（Cook F1 0.695，test 0.729）
 
 ## 這次做了什麼
 
@@ -20,6 +20,7 @@ decisions: [D-020_s4-gptoss-all-articles.md]
   - `steps/s4_frames/llm_labels.py`：`make_client` 傳 `reasoning_effort`；`per_month` 接受 `all`（不抽樣）。
   - `tests/test_llm_labels.py`：加 `test_per_month_all_and_reasoning_effort_pass_through`。
 - D-020 提議（S4 負責人是襄茗，待她確認）。
+- 2026-11-28 到 30 補充：加上 gemma-4-31B-it 一起投票（與 S3 相同的兩個模型）。`llm_labels.py` 再加兩個向下相容的選項：模型可各自設 `base_url`；`offline: true` 的模型只用快取（gpt-oss 的答案都在快取，gemma 佔用兩張 GPU 時不必開 gpt-oss 的伺服器）。`tests/test_llm_labels.py` 加 `test_offline_model_uses_cache_only`。
 
 ## 結果與數字
 
@@ -29,7 +30,19 @@ decisions: [D-020_s4-gptoss-all-articles.md]
   - 每篇平均 2.63 個框架，6.5% 沒有任何框架。框架比例：Economic 38%、Capacity_and_resources 37%、Health_and_safety 31%、Policy_prescription_and_evaluation 30%、Quality_of_life 26%、Security_and_defense 20%、Crime_and_punishment 20%、Public_opinion 19%、Political 12%、External_regulation_and_reputation 9%、Cultural_identity 9%、Legality 7%、Morality 3%、Fairness_and_equality 1%。
   - Cook 基準（cut-off 以 share 在 Cook train+dev 269 篇上擬合）：全部 337 篇 mean AUC 0.832、micro-F1 0.609（對 coder 1／2：0.584／0.575）；test 68 篇 AUC 0.826、F1 0.592。人工一致性（coder 1 對 coder 2）0.655。原型（棨翔 11/24 紀錄）：qwen AUC 0.846、F1 0.600；gemma-4-e4b 0.861、0.638；兩模型投票約 0.678。
   - 各框架在 Cook 的 F1：Economic 0.80、Security_and_defense 0.73、Policy_prescription 0.72、Health_and_safety 0.72、Crime_and_punishment 0.67、Cultural_identity 0.66、Capacity_and_resources 0.65、External_regulation 0.64、Public_opinion 0.52、Fairness 0.51、Legality 0.50、Quality_of_life 0.49、Morality 0.36、Political 0.32。
-- 測試：`python -m pytest -q` 185 passed。
+- 兩模型投票（gemma-4-31B-it，`think: false`，vLLM `--tensor-parallel-size 2`，2026-11-28 01:35 到 11-29 10:48，1,998.7 分鐘，每篇約 0.65 秒）：
+
+  | 來源 | Cook 全部 337 篇 AUC／F1 | train_dev 269 篇 | test 68 篇 |
+  |---|---|---|---|
+  | gpt-oss-20b | 0.832／0.609 | 0.836／0.613 | 0.826／0.592 |
+  | gemma-4-31B-it | 0.864／0.662 | 0.862／0.651 | 0.874／0.706 |
+  | 投票（mean，share cut-off） | 0.883／0.695 | 0.882／0.687 | 0.891／0.729 |
+  | 人工 coder 1 對 coder 2 | ／0.655 | ／0.651 | ／0.671 |
+
+  - 投票的各框架 F1：Economic 0.85、External_regulation 0.84、Security_and_defense 0.77、Crime_and_punishment 0.75、Policy_prescription 0.74、Health_and_safety 0.73、Capacity_and_resources 0.68、Cultural_identity 0.68、Public_opinion 0.63、Quality_of_life 0.60、Fairness 0.56、Political 0.50、Morality 0.49、Legality 0.47。
+  - `vote_ours.csv` 185,257 列，兩個模型都有答案的 185,252 篇（gpt-oss 缺 4、gemma 缺 1；缺答的文章投票為空）。每篇平均 2.46 個框架，7.1% 沒有框架。框架比例：Quality_of_life 32%、Economic 29%、Policy_prescription 29%、Capacity_and_resources 28%、Public_opinion 23%、Health_and_safety 20%、Crime_and_punishment 18%、Legality 13%、External_regulation 13%、Political 11%、Morality 10%、Security_and_defense 9%、Fairness 8%、Cultural_identity 3%。
+  - gemma 的速度比 S3（每秒 3.4 篇）慢，因為 S4 的 prompt 含 14 個框架的中英文定義，且每篇要輸出 14 個強度；兩張 GPU 都在 99% 到 100%。
+- 測試：`python -m pytest -q` 186 passed。
 - 契約檢查：未跑。S4 的輸出仍是原型格式（`vote_*.csv`，框架用名稱），s4_frames_llm 契約待 D-017。
 
 ## 決定與理由
@@ -53,7 +66,7 @@ decisions: [D-020_s4-gptoss-all-articles.md]
 
 ## 交接
 
-- 下一步：S6（棨翔）可用 `vote_ours.csv` 的全部文章；要不要加 gemma-4-31B-it 投票（與 S3 完全一致）由襄茗決定。
+- 下一步：S6（棨翔）可用 `vote_ours.csv` 的全部文章（兩模型投票）。缺答的 5 篇要重跑時，gpt-oss 的 4 篇需要開 gpt-oss 伺服器並拿掉 `offline`。
 - 交給誰／等誰：
   - 襄茗（S4 負責人）：確認 D-020；`config.yaml` 的 `llm_labels.models` 與 `per_month` 預設值是否改；`STATUS.md` 的 s4 列由她更新。
   - 彥勳：S4 契約（D-017）。
@@ -62,4 +75,4 @@ decisions: [D-020_s4-gptoss-all-articles.md]
 
 ## 對規範文件的影響
 
-- 《研究方法定稿》第 4 節：框架標注模型改為 gpt-oss-20b（reasoning low），範圍為全部文章；是否加第二個模型待定。
+- 《研究方法定稿》第 4 節：框架標注模型改為 gpt-oss-20b（reasoning low）與 gemma-4-31B-it 投票，範圍為全部文章。

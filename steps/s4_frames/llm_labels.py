@@ -297,10 +297,26 @@ def gather(cfg, s):
 
 
 # --------------------------------------------------------------------------- labelling ----
+class CacheOnly:
+    """offline: true (D-020): the model's answers must all come from the cache, so its server
+    need not run (e.g. another model has the GPUs). Asking it anything is an error."""
+
+    def __init__(self, model):
+        self.model, self.fmt, self.stats = model, "", []
+
+    def __call__(self, user, ids):
+        raise RuntimeError(f"{self.model} is offline (llm_labels.models offline: true) but an answer "
+                           "is missing from the cache; start its server and remove offline")
+
+
 def make_client(s, m):
     if s["backend"] == "fake":
         return FakeModel(m["model"])
+    if m.get("offline"):
+        return CacheOnly(m["model"])
     t = {k: s[k] for k in ("base_url", "api", "context_length") if s[k] is not None}
+    if m.get("base_url"):                # a model on its own server (D-020)
+        t["base_url"] = m["base_url"]
     t.update(model=m["model"], think=m["think"], send_reasoning=m["send_reasoning"],
              max_tokens=s["think_max_tokens"] if m["think"] else s["max_tokens"],
              timeout=s["think_timeout"] if m["think"] else s["timeout"])
