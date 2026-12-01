@@ -135,7 +135,7 @@ CONTRACTS: dict[str, Contract] = {
     "s4_frames_llm": Contract(
         "s4_frames_llm",
         # D-021：frames = 強度最高的至多 3 個框架（名稱），frames_all = 所有判定使用的框架；
-        # votes、agreement 尚未定義，暫為 null。
+        # votes = 各投票模型對 14 個框架的強度（0–3），agreement 尚未定義，暫為 null。
         {"article_id": (STR,), "frames": (LIST,), "frames_all": (LIST,), "votes": (DICT, NULL),
          "agreement": (FLOAT, INT, NULL)},
         [unique_ids, frame_codes_valid("frames"), frame_codes_valid("frames_all", max_frames=None)],
