@@ -36,8 +36,9 @@ AXIS_CHUNK = 64
 
 
 def word_axis_scores(W, A):
-    """s(w, a) for unit word vectors W (words x dims) and unit axis vectors A (axes x dims)."""
-    return (W @ A.T).astype(np.float32)
+    """s(w, a) for unit word vectors W (words x dims) and unit axis vectors A (axes x dims).
+    Computed in float64 (協作規範 S5–S7: 數值計算用 float64; D-022); stored as float32 by run_score."""
+    return np.asarray(W, dtype=np.float64) @ np.asarray(A, dtype=np.float64).T
 
 
 def bias_intensity(F, S, mu=None):
@@ -85,7 +86,7 @@ def run_score(cfg):
     np.save(out / "bias.npy", B)
     np.save(out / "intensity.npy", I)
     np.save(out / "corpus_mean.npy", mu)
-    np.save(out / "word_scores.npy", S)
+    np.save(out / "word_scores.npy", S.astype(np.float32))   # storage precision float32 (D-022)
     shutil.copyfile(src / "docs.csv", out / "docs.csv")
     shutil.copyfile(src / "axes.csv", out / "axes.csv")
 

@@ -16,10 +16,24 @@ from common.contracts import CONTRACTS, check_against_s2, validate
 from common.io import read_jsonl
 
 
+def _csv_value(v: str):
+    """CSV 讀進來都是字串：空白 -> None，True/False -> bool，整數、小數 -> 數字，其餘維持字串（D-022）。"""
+    if v == "":
+        return None
+    if v in ("True", "true", "False", "false"):
+        return v in ("True", "true")
+    for cast in (int, float):
+        try:
+            return cast(v)
+        except ValueError:
+            pass
+    return v
+
+
 def load(path: Path) -> list[dict]:
     if path.suffix == ".csv":
-        with open(path, encoding="utf-8") as f:
-            return list(csv.DictReader(f))  # CSV 讀進來都是字串，型別檢查需由呼叫端轉換
+        with open(path, encoding="utf-8-sig") as f:
+            return [{k: _csv_value(v) for k, v in r.items()} for r in csv.DictReader(f)]
     return read_jsonl(path)
 
 
