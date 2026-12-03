@@ -1,7 +1,7 @@
 ---
 id: D-016
 title: S2 split 欄位的暫定規則（交接待定）
-status: 提議
+status: 已取代（被 D-019 取代）
 date: 2026-11-24
 decided_by: 士瑋（S2 規則）；棨翔（S6 如何使用）
 steps: [s2, s6]

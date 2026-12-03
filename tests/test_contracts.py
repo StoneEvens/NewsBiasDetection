@@ -24,7 +24,7 @@ def s2_row(i, split="train", dup=None, outlet="ltn"):
 
 
 def make_s2(n=100):
-    splits = ["train"] * 70 + ["valid"] * 15 + ["test"] * 15
+    splits = ["train"] * 70 + ["valid"] * 20 + ["test"] * 10       # D-019
     return [s2_row(i, splits[i % 100]) for i in range(n)]
 
 

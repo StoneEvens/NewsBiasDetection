@@ -148,6 +148,9 @@ def segment_cached(texts, scfg, cache_dir, segmenter=None):
     cache_dir.mkdir(parents=True, exist_ok=True)
     keys = [fingerprint(model, t) for t in texts]
     cache = read_cache(cache_dir)
+    for k, t in zip(keys, texts):             # CKIP fails on an empty text; it has no words
+        if not t.strip():
+            cache[k] = []
     missing = {k for k in keys if k not in cache}
     todo = sorted({k: t for k, t in zip(keys, texts) if k in missing}.items())
     reused = sum(k not in missing for k in keys)
@@ -175,7 +178,8 @@ def run_segment(cfg, segmenter=None):
     if not src.exists():
         raise RuntimeError("No cleaned articles yet. Run 'python run.py clean' first.")
     s = cfg.get("segmentation") or {}
-    include_title = bool(s.get("include_title", True))
+    # D-019: S2's own setting wins (preprocess.include_title); segmentation.include_title stays S4's.
+    include_title = bool((cfg.get("preprocess") or {}).get("include_title", s.get("include_title", True)))
 
     out = cfg.step_dir("segment")
     articles = list(read_jsonl_gz(src))
