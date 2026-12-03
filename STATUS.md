@@ -10,7 +10,7 @@
 | s2 前處理與切分 | 士瑋 | 11/20 | 完成：v2 改用 2021-01..2026-10 語料、以行清理、近似重複 dup_group、依時間切 70/20/10（D-019），契約檢查通過 | `s2_articles_v2`（186,327 篇） | 2026-11-25_s2_士瑋_time-split | medium 對照沿用原型，尚未逐家確認 |
 | s3 主題分類 | 士瑋 | 11/22 | 完成：CAP 主要議題，gpt-oss-20b 與 gemma-4-31B-it 雙模型，一致 70.6%（D-020），契約檢查通過 | `s3_topics_v1`（186,327 篇） | 2026-11-26_s3_士瑋_cap-topics | 無 |
 | s4 框架標注 | 襄茗（S4a、S4b 統籌） | v0 11/25、11/28、11/29 | 原型完成：9,850 篇模型標籤、Cook 274 篇 | `output/s4/` | 2026-11-24_s4_棨翔_prototype-handoff | 等彥勳定契約欄位（D-017） |
-| s5 microframe | 棨翔 | 11/20、11/25 | 完成：1,023 條軸，12,424 篇；格式提議 D-009 | `axes_zh_v2` | 2026-11-24_s5_棨翔_microframe | 軸集合待人工挑選；`load_scores()` 待實作 |
-| s6 框架樣貌與判斷 | 棨翔 | 12/2 | 原型完成：設計 A F1 0.653、B F1 0.717 | `output/s6/models/` | 2026-11-24_s6_棨翔_frame-model | `predict()` 待實作；是否改用 split（D-016） |
+| s5 microframe | 棨翔 | 11/20、11/25 | 完成：交付檔 D-023 加詞層級檔（D-026）；本機原型樣本照契約重跑（1,023 條軸，10,916 篇） | `s5_*_v1`（本機，`axes_zh_v2-eaddb39a`） | 2026-12-04_s2-s7_棨翔_contract-local-run | 士瑋的全量要補 `s5_vocabulary`、`s5_word_scores` |
+| s6 框架樣貌與判斷 | 棨翔 | 12/2 | 只透過 `load_*` 讀取、以 `frames_all` 訓練、主題不一致各 1/2（D-025）；本機：設計 A F1 0.663、B F1 0.719 | `output/s6/models/` | 2026-12-04_s2-s7_棨翔_contract-local-run | `predict()` 待實作；Cook 拆分（Plan C 延後項目） |
 | s7 評估工具 | 建幃（與士瑋） | 第一版 11/24 | E1/E2/E4/E6c 可跑；Topic Control 已更名 E6c；全庫 197 項與 10 個子測試通過，35 列示範指標契約通過 | E2 result_v1、E4 result_v3；E6c 合成範例 result_v1，非研究結果 | 2026-11-28_s7_建幃_topic-control-e6c | 等新版 S5/S6 與真實雙模型輸出；一般 E6a 未接線；更名尚未 commit／推送 |
 | s8 媒體框架分析 | 全組 | 12/9 | 未開始 | 無 | 2026-11-24_s8_棨翔_next | 等 S6 的 `predict()` |

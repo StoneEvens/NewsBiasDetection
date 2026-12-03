@@ -9,10 +9,11 @@
 - month：pub_day 的年月（台北時間）。
 - dup_group：dedup.py，清理後全文的字元 5-gram Jaccard >= 0.8 且發布相隔 <= 3 天者同組，
   沒有重複的為 null。
-- split：依發布月份切，train 在前、valid 其次、test 最後，切點落在完整月份的邊界。
+- split：preprocess.split_method = month（預設，D-019）時依發布月份切，train 在前、valid 其次、test 最後，切點落在完整月份的邊界。
   preprocess.split_cuts 指定 valid 與 test 的起始月份；沒指定時，取文章累計比例最接近
   preprocess.split_ratios（70/20/10）的月份邊界。同一個 dup_group 的文章全部放進組內最早
-  一篇所在的 split（切點附近的重複文章不會跨 split）。
+  一篇所在的 split（切點附近的重複文章不會跨 split）。split_method = random 時以 seed 隨機抽成
+  split_ratios 的比例，同組整組抽在一起（本機原型樣本只涵蓋 2026-01..2026-10，Plan C）。
 - 清理後全文或斷詞為空的文章不放進交付檔（契約不允許），篇數寫進說明檔。
 契約檢查沒過就不寫檔；檔案已存在時不覆蓋（內容有改請升 preprocess.deliver_version）。
 """
@@ -71,11 +72,20 @@ def build(cfg) -> list[dict]:
                      threshold=float(dcfg.get("threshold", 0.8)), max_days=int(dcfg.get("max_days", 3)),
                      shingle=int(dcfg.get("shingle", 5)), min_chars=int(dcfg.get("min_chars", 50)))
 
+    ratios = tuple(pre.get("split_ratios") or RATIOS)
+    method = str(pre.get("split_method", "month"))
+    if method == "random":                        # 本機原型樣本只有 10 個月，月份切不到 70/20/10
+        build.cuts = None
+        split = split_random(ids, dup, ratios, int(pre.get("seed", 42)))
+        build.method, build.moved = method, 0
+        return _rows(ids, clean, tokens, o, month, dup, split)
+    if method != "month":
+        raise ValueError(f"preprocess.split_method: month or random, not {method!r}")
     if pre.get("split_cuts"):
         cuts = tuple(str(x) for x in pre["split_cuts"])
     else:
-        cuts = month_cuts(Counter(month.values()), tuple(pre.get("split_ratios") or RATIOS))
-    build.cuts = cuts
+        cuts = month_cuts(Counter(month.values()), ratios)
+    build.cuts, build.method = cuts, method
     split = {d: split_by_month(month[d], cuts) for d in ids}
     group_split = {}                              # 每組放進組內最早一篇所在的 split
     for d in sorted(ids, key=lambda d: (clean[d]["pub_day"], d)):
@@ -83,7 +93,30 @@ def build(cfg) -> list[dict]:
             group_split.setdefault(dup[d], split[d])
     build.moved = sum(1 for d in ids if dup[d] and split[d] != group_split[dup[d]])
     split = {d: group_split[dup[d]] if dup[d] else split[d] for d in ids}
+    return _rows(ids, clean, tokens, o, month, dup, split)
 
+
+def split_random(ids, dup, ratios=RATIOS, seed=42) -> dict[str, str]:
+    """隨機切成 ratios 的比例；同一個 dup_group 整組抽在一起（不跨 split）。
+    單位（整組或單篇）以 seed 打亂後依序填滿 train、valid，其餘為 test。"""
+    import random
+    units: dict[str, list[str]] = {}
+    for d in sorted(ids):
+        units.setdefault(dup[d] or d, []).append(d)
+    order = sorted(units)
+    random.Random(seed).shuffle(order)
+    total = sum(ratios)
+    bounds = (ratios[0] / total * len(ids), (ratios[0] + ratios[1]) / total * len(ids))
+    split, done = {}, 0
+    for u in order:
+        s = "train" if done < bounds[0] else "valid" if done < bounds[1] else "test"
+        for d in units[u]:
+            split[d] = s
+        done += len(units[u])
+    return split
+
+
+def _rows(ids, clean, tokens, o, month, dup, split) -> list[dict]:
     rows = []
     for d in ids:
         a = clean[d]
@@ -108,8 +141,9 @@ def run_deliver(cfg):
     n = write_jsonl(out, rows)
     by_split = Counter(r["split"] for r in rows)
     n_dup = sum(r["dup_group"] is not None for r in rows)
-    write_sidecar(out, params={"deliver_version": version, "split": "time, whole months",
-                               "split_cuts": list(build.cuts), "split_ratios": list(pre.get("split_ratios") or RATIOS),
+    how = "time, whole months" if build.method == "month" else "random (seeded), whole dup_groups"
+    write_sidecar(out, params={"deliver_version": version, "split": how, "split_method": build.method,
+                               "split_cuts": list(build.cuts) if build.cuts else None, "seed": pre.get("seed", 42), "split_ratios": list(pre.get("split_ratios") or RATIOS),
                                "dedup": pre.get("dedup") or {}, "exclude_outlets": pre.get("exclude_outlets") or []},
                   n_rows=n, checks=['common.contracts.validate("s2_articles") 全部通過'],
                   known_issues=[f"清理後全文或斷詞為空、未放進交付檔：{build.dropped} 篇",

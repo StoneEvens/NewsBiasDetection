@@ -31,3 +31,7 @@
 | D-021 | S4 框架標注改用 S3 的兩個模型投票，標注全部文章 | 提議 |
 | D-022 | S4 契約：框架用名稱，frames 放強度最高的 3 個、frames_all 放全部；votes、agreement 暫為 null | 已定案 |
 | D-023 | S5 交付檔的資料結構：語意軸定義 CSV，文章分數為 NumPy 矩陣加索引檔 | 提議 |
+| D-024 | 兩個模型的欄位依 config 的模型鍵命名（取代 D-020、D-022 的 gpt／gemma） | 已定案 |
+| D-025 | S6 主題內 essence：兩個模型主題不一致的文章各給 1/2 | 已定案 |
+| D-026 | S5 交付檔加上詞層級的 s5_vocabulary 與 s5_word_scores | 已定案 |
+| D-027 | 本機原型樣本的驗證跑法：隨機切分、config.prototype.yaml | 已定案 |

@@ -23,7 +23,7 @@ python -m steps.s7_eval.run E2
 python -m steps.s7_eval.run E2 --input /path/to/topics.jsonl
 ```
 
-省略 `--input` 時沿用 S3 的 `load_topics()` 讀最新交付檔。每篇都必須有 `cap_code_gpt`、`cap_code_gemma`，值為整數或 null。直接指定 JSONL 支援 UTF-8 BOM 與空白行，不需要 agree、cap_code 或 article_id。
+省略 `--input` 時沿用 S3 的 `load_topics()` 讀最新交付檔。每篇都必須有兩個模型的 `cap_code_<模型鍵>`（鍵依 config，D-024；例如 `cap_code_gptoss`、`cap_code_gemma`），值為整數或 null。直接指定 JSONL 支援 UTF-8 BOM 與空白行，不需要 agree、cap_code 或 article_id。
 
 指標對齊 `evaluation_v2.eval_e2.s3_eval()`：total、valid_count、missing_count、consensus_count、consensus_rate、alpha。共識率分母是全部文章，α 只用兩模型皆非缺值的配對，保留不一致配對；空資料、無有效配對或標籤無變異時 α 為 null。舊 model_agreement 名稱改為 consensus_rate，不再直接信任上游合併的 agree 欄位。
 

@@ -100,9 +100,10 @@ def run_score(cfg):
     axis_file = cfg.path((cfg.get("axes") or {}).get("file", "steps/s5_microframe/resources/axes/axes_zh.csv"))
     e = cfg.get("embedding") or {}
     info = {"embedding_model": e.get("model"), "embedding_dtype": e.get("dtype"),
-            "embedding_backend": e.get("backend"), "axis_file": str(axis_file.relative_to(cfg.base_dir))
+            "embedding_backend": e.get("backend"), "axis_file": axis_file.relative_to(cfg.base_dir).as_posix()
             if axis_file.is_relative_to(cfg.base_dir) else str(axis_file),
-            "axis_file_md5": hashlib.md5(axis_file.read_bytes()).hexdigest() if axis_file.exists() else None,
+            "axis_file_md5": hashlib.md5(axis_file.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            if axis_file.exists() else None,   # line endings as LF: same on Windows and Linux
             "articles": int(F.shape[0]), "axes": int(len(axes)), "vocabulary": int(len(vocab))}
     (out / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False), encoding="utf-8")
     log.info("Bias: median spread across articles %.4f; intensity: median %.4f", float(np.median(B.std(0))),

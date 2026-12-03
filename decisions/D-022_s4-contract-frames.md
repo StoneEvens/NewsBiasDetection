@@ -40,3 +40,5 @@ steps: [s4, s6, s7, s8]
 - 程式：`common/contracts.py`（`frame_codes_valid` 接受名稱、可不設上限；s4_frames_llm 加 `frames_all`，`votes`、`agreement` 可為 null），`steps/s4_frames/deliver.py`（新增），`run.py` 加 `deliver`，`__init__.py` 匯出 `run_deliver`；`tests/test_contracts.py`、`tests/test_llm_labels.py`。
 - 下游步驟：S6、S7、S8 讀 `load_frames_llm()`；要最多 3 個框架用 `frames`，要全部用 `frames_all`。
 - 文件：協作規範第 3 節 s4_frames_llm 的欄位（名稱、`frames_all`、`votes`、`agreement` 暫為 null）與 `frame_code` 改為名稱，待更新（由彥勳寫回）。
+
+> 2026-12-04：模型欄位的名稱（gpt／gemma）已由 D-024 取代，改依 config 的模型鍵命名；其餘不變。

@@ -72,10 +72,24 @@ class Config(dict):
         return d
 
 
+def _merge(base: dict, over: dict) -> dict:
+    """over on top of base; nested sections merge key by key, anything else replaces."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 def load_config(path="config.yaml"):
+    """A settings file may start with `extends: <file>` (relative to itself): it then holds only
+    the settings that differ from that file, e.g. config.prototype.yaml for the local run."""
     path = Path(path).resolve()
     with open(path, encoding="utf-8") as f:
-        return Config(yaml.safe_load(f) or {}, path.parent)
+        data = yaml.safe_load(f) or {}
+    if data.get("extends"):
+        base = load_config(path.parent / data.pop("extends"))
+        data = _merge(dict(base), data)
+    return Config(data, path.parent)
 
 
 def write_jsonl_gz(path, records):

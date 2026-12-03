@@ -155,7 +155,7 @@ FRAMES = ["Economic", "Morality"]
 
 
 @pytest.fixture
-def cfg(tmp_path):
+def cfg(tmp_path, monkeypatch):
     n_c, n_o, n_ax, n_words = 120, 100, 6, 30
     vocab = [f"w{i}" for i in range(n_words)]
     W = rng.standard_normal((n_words, 16))
@@ -187,28 +187,38 @@ def cfg(tmp_path):
     write_jsonl_gz(cook / "articles.jsonl.gz", [{"doc_id": d, "tokens": list(rng.choice(vocab, 40))} for d in ids])
     split = np.where(rng.permutation(n_c) < 40, "test", "train")
     pd.DataFrame({"web_link": ids, "dataset_splits": split}).to_csv(tmp_path / "dataset.csv", index=False)
-    # ours: 150 scored articles, 100 of them labelled (vote_ours.csv), one label missing
+    # ours, through the contract files (Plan C): 150 scored articles, 99 of them labelled
+    monkeypatch.setenv("NBD_DATA", str(tmp_path / "output"))
+    from common.frames import FRAME_NAMES
+    from common.io import write_jsonl
+    from common.paths import data_path
     oid = [f"o{i}" for i in range(150)]
-    score = c.step_dir("score")
     Ball = rng.standard_normal((150, n_ax)) * 0.01
     Iall = np.abs(rng.standard_normal((150, n_ax))) * 0.001
     lab_rows = rng.permutation(150)[:n_o]
     Ball[lab_rows], Iall[lab_rows] = Bo, Io
-    np.save(score / "bias.npy", Ball.astype(np.float32))
-    np.save(score / "intensity.npy", Iall.astype(np.float32))
-    pd.DataFrame({"doc_id": oid, "outlet": "x"}).to_csv(score / "docs.csv", index=False)
-    np.save(score / "word_scores.npy", rng.standard_normal((n_words, n_ax)).astype(np.float32))
-    v = pd.DataFrame(Yo.astype(float), columns=FRAMES)
-    v.insert(0, "outlet", "x")
-    v.insert(0, "doc_id", [oid[i] for i in lab_rows])
-    v.loc[0, "Morality"] = np.nan
-    v.to_csv(c.step_dir("llm_labels") / "vote_ours.csv", index=False)
-    embed = c.step_dir("embed")
-    (embed / "vocabulary.txt").write_text("\n".join(vocab) + "\n", encoding="utf-8")
-    sp.save_npz(embed / "doc_term.npz", sp.csr_matrix(rng.integers(0, 4, (150, n_words)).astype(np.float32)))
-    pd.DataFrame({"set": ["cook"] * n_c + ["ours"] * 150, "doc_id": ids + oid,
-                  "group": ["economy", "politics"] * ((n_c + 150) // 2)}).to_csv(
-        c.step_dir("topics") / "topics.csv", index=False)
+    for f in ("s2", "s3", "s4", "s5"):
+        (tmp_path / "output" / f).mkdir(parents=True, exist_ok=True)
+    write_jsonl(data_path("s2", "articles", 2),
+                [{"article_id": a, "url": f"https://x/{a}", "outlet": "x", "tokens": list(rng.choice(vocab, 40))}
+                 for a in oid])
+    codes = [(1, 1), (2, 2), (1, 2), (None, 2), (None, None)]
+    write_jsonl(data_path("s3", "topics", 1),
+                [{"article_id": a, "cap_code_qa": codes[i % 5][0], "cap_code_gm": codes[i % 5][1]}
+                 for i, a in enumerate(oid)])
+    write_jsonl(data_path("s4", "frames_llm", 2),
+                [{"article_id": oid[r], "frames_all": [f for f, y in zip(FRAMES, Yo[i]) if y],
+                  "votes": {"qa": {f: 0 for f in FRAME_NAMES}, "gm": {f: 0 for f in FRAME_NAMES}}}
+                 for i, r in enumerate(lab_rows) if i > 0])          # one labelled article has no vote
+    axes_ids = [f"l{j}|r{j}" for j in range(n_ax)]
+    pd.DataFrame({"axis_id": axes_ids, "axes_version": "t"}).to_csv(data_path("s5", "axes", 1, "csv"), index=False)
+    pd.DataFrame({"row": range(150), "article_id": oid}).to_csv(data_path("s5", "score_rows", 1, "csv"), index=False)
+    np.save(data_path("s5", "bias", 1, "npy"), Ball.astype(np.float32))
+    np.save(data_path("s5", "intensity", 1, "npy"), Iall.astype(np.float32))
+    data_path("s5", "vocabulary", 1, "txt").write_text("\n".join(vocab) + "\n", encoding="utf-8")
+    np.save(data_path("s5", "word_scores", 1, "npy"), rng.standard_normal((n_words, n_ax)).astype(np.float32))
+    pd.DataFrame({"set": "cook", "doc_id": ids, "group": ["economy", "politics"] * (n_c // 2)}).to_csv(
+        cook / "topics.csv", index=False)
     return c, W
 
 
@@ -293,3 +303,25 @@ def test_refined_design_runs_with_axis_sets_and_coders(cfg, tmp_path):
     pd.DataFrame({"axis_id": ["zz|yy"], "left": ["zz"], "right": ["yy"]}).to_csv(tmp_path / "missing_axes.csv", index=False)
     with pytest.raises(RuntimeError, match="were not scored"):
         run_frames(c, W=W)
+
+
+def test_topic_half_weights():   # Plan C, decided 3 Dec
+    from steps.s6_frame_model.frames import group_matrix, topic_weights
+    assert topic_weights((3, 3)) == {"cap:3": 1.0}
+    assert topic_weights((3, 7)) == {"cap:3": 0.5, "cap:7": 0.5}
+    assert topic_weights((None, 7)) == {"cap:7": 0.5} and topic_weights((None, None)) == {}
+    G = group_matrix([topic_weights((3, 7)), {}], ["cap:3", "cap:7"])
+    assert G.tolist() == [[0.5, 0.5], [0.0, 0.0]]
+
+
+def test_weights_of_one_match_the_labels():
+    """A one-hot weight matrix gives the same essences as group labels; doubling every weight
+    changes neither the within-topic d nor the essence (only counts scale)."""
+    X, Y, g = _topic_data()
+    G = (np.asarray(g)[:, None] == np.array(sorted(set(g)))[None, :]).astype(float)
+    a = Projection("within_topic").fit(X, Y, groups=g)
+    b = Projection("within_topic").fit(X, Y, groups=G)
+    assert np.allclose(a.E, b.E)
+    d1, _ = within_topic_d(X, Y, G, 3)
+    d2, _ = within_topic_d(X, Y, 2 * G, 3)
+    assert np.allclose(np.nan_to_num(d1), np.nan_to_num(d2), atol=1e-2)

@@ -51,3 +51,28 @@ def test_check_reads_csv_types(tmp_path):
     r = load(p)[0]
     assert r["included"] is True and r["n"] == 3 and r["axis_id"] == "x|y"
     assert validate("s5_axes", load(p)) == []
+
+
+def test_load_words(tmp_path, monkeypatch):   # Plan C: word-level S5 files
+    monkeypatch.setenv("NBD_DATA", str(tmp_path))
+    import pytest
+    from common.paths import data_path
+    from steps.s5_microframe import load_words
+    data_path("s5", "axes", 1, "csv").parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"axis_id": ["a", "b"], "axes_version": "v-x"}).to_csv(data_path("s5", "axes", 1, "csv"), index=False)
+    data_path("s5", "vocabulary", 1, "txt").write_text("經濟\n安全\n政府\n", encoding="utf-8")
+    np.save(data_path("s5", "word_scores", 1, "npy"), np.ones((3, 2), dtype=np.float32))
+    w = load_words()
+    assert w["vocabulary"] == ["經濟", "安全", "政府"] and w["axis_ids"] == ["a", "b"] and w["word_scores"].shape == (3, 2)
+    np.save(data_path("s5", "word_scores", 1, "npy"), np.ones((2, 2), dtype=np.float32))
+    with pytest.raises(ValueError):
+        load_words()
+
+
+def test_axes_version_ignores_line_endings(tmp_path):
+    from steps.s5_microframe.deliver import axes_version
+    a, b = tmp_path / "a" / "axes.csv", tmp_path / "b" / "axes.csv"
+    a.parent.mkdir(), b.parent.mkdir()
+    a.write_bytes(b"axis_id\nx|y\n")
+    b.write_bytes(b"axis_id\r\nx|y\r\n")
+    assert axes_version(a) == axes_version(b)

@@ -8,8 +8,8 @@
   強度相同時依 FRAME_KEYS 的順序）。
 - frames_all：投票判定使用的全部框架，依平均強度由高到低。
 - votes：每個投票模型的原始輸出，14 個框架各自的強度（0 沒有、1 順帶提及、2 明確使用、3 核心），
-  例如 {"gpt": {"Economic": 2, ...}, "gemma": {...}}（v2 起，D-022）。模型的鍵：名稱含 gpt -> "gpt"、
-  含 gemma -> "gemma"，其餘用完整模型名稱。
+  例如 {"qwen": {"Economic": 2, ...}, "gemma": {...}}（v2 起，D-022）。模型的鍵是 config 的
+  cap.models[].key（S4 用 S3 的兩個模型投票，D-021、D-024；取代依名稱猜的 gpt / gemma；讀取用 common.models）。
 - agreement：尚未定義，暫為 null（D-022）。
 任一模型沒有答案的文章（投票為空）不放進交付檔，篇數寫進說明檔。
 契約檢查沒過就不寫檔；檔案已存在時不覆蓋（內容有改請升 llm_labels.deliver_version）。
@@ -25,24 +25,27 @@ from common.config import log
 from common.contracts import validate
 from common.frames import FRAME_NAMES, MAX_FRAMES_PER_ARTICLE
 from common.io import write_jsonl, write_sidecar
+from common.models import config_keys
 from common.paths import data_path
 
 
-def model_key(model: str) -> str:
-    m = model.lower()
-    return "gpt" if "gpt" in m else "gemma" if "gemma" in m else model
+def voting_models(cfg) -> dict[str, str]:
+    """{model name as in labels_ours.csv: model key} for the two voting models, S3's cap.models
+    (D-021, D-024)."""
+    keys = config_keys(cfg.get("cap") or {}, "cap")
+    return {m["model"]: k for m, k in zip((cfg.get("cap") or {})["models"], keys)}
 
 
-def read_strengths(path, models) -> dict[str, dict[str, dict[str, int]]]:
-    """labels_ours.csv -> doc_id -> {模型鍵: {框架: 強度}}，只取投票的模型。"""
+def read_strengths(path, key_of: dict[str, str]) -> dict[str, dict[str, dict[str, int]]]:
+    """labels_ours.csv -> doc_id -> {模型鍵: {框架: 強度}}，只取投票的模型（key_of：模型名稱 -> 鍵）。"""
     lab = pd.read_csv(path, encoding="utf-8-sig")
-    lab = lab[lab["model"].isin(models)]
+    lab = lab[lab["model"].isin(key_of)]
     out: dict[str, dict] = {}
     for r in lab.itertuples(index=False):
         d = r._asdict()
         if any(pd.isna(d[f]) for f in FRAME_NAMES):
             continue
-        out.setdefault(d["doc_id"], {})[model_key(d["model"])] = {f: int(d[f]) for f in FRAME_NAMES}
+        out.setdefault(d["doc_id"], {})[key_of[d["model"]]] = {f: int(d[f]) for f in FRAME_NAMES}
     return out
 
 
@@ -73,11 +76,11 @@ def run_deliver(cfg):
     missing = set(vote["doc_id"]) - set(id_of)
     if missing:
         raise RuntimeError(f"{len(missing)} articles of vote_ours.csv are not in s2_articles (e.g. {sorted(missing)[:2]})")
-    voters = [m["model"] if isinstance(m, dict) else m for m in lcfg.get("models") or []
-              if not isinstance(m, dict) or m.get("vote", True)]
-    strengths = read_strengths(cfg.step_dir("llm_labels") / "labels_ours.csv", voters)
+    key_of = voting_models(cfg)
+    voters = {k: m for m, k in key_of.items()}
+    strengths = read_strengths(cfg.step_dir("llm_labels") / "labels_ours.csv", key_of)
     rows, no_vote = build_rows(vote, id_of, strengths)
-    keys = sorted({model_key(m) for m in voters})
+    keys = sorted(voters)
     bad = [r["article_id"] for r in rows if not r["votes"] or sorted(r["votes"]) != keys]
     if bad:
         raise RuntimeError(f"{len(bad)} articles lack a strength from every voting model (e.g. {bad[:2]})")
@@ -91,7 +94,8 @@ def run_deliver(cfg):
     write_sidecar(out, params={"version": version, "source": "output/s4/llm_labels/vote_ours.csv",
                                "frames": f"top {MAX_FRAMES_PER_ARTICLE} by mean strength (names)",
                                "frames_all": "every frame the vote marks present",
-                               "votes": f"each voting model's strength (0-3) for all 14 frames: {voters}",
+                               "votes": "each voting model's strength (0-3) for all 14 frames",
+                               "model_keys": voters,
                                "agreement": "null (undefined)"},
                   n_rows=n, checks=['common.contracts.validate("s4_frames_llm") 全部通過'],
                   known_issues=[f"任一模型沒有答案、未放進交付檔：{no_vote} 篇",

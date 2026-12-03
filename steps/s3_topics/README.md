@@ -17,13 +17,12 @@
 
 | 欄位 | 內容 |
 |---|---|
-| `cap_code_gpt` | openai/gpt-oss-20b（`reasoning_effort: low`）的代碼，無效為 null |
-| `cap_code_gemma` | google/gemma-4-31B-it（QAT w4a16，thinking 關閉）的代碼 |
+| `cap_code_<模型鍵>` | `cap.models` 兩個模型各自的代碼，無效為 null；鍵依 config（D-024）。`config.yaml`：`cap_code_gptoss`（openai/gpt-oss-20b，`reasoning_effort: low`）、`cap_code_gemma`（google/gemma-4-31B-it，QAT w4a16，thinking 關閉）；`config.prototype.yaml`：`cap_code_qwen`、`cap_code_gemma`（LM Studio） |
 | `cap_code`、`cap_label` | 兩者一致時的代碼與中文名稱，否則 null |
 | `agree` | 兩者一致 |
 | `in_scope` | 一律 true（全部主題，D-007） |
 | `analysis_value` | null（暫不使用） |
 
-模型由 vLLM 提供（OpenAI 相容 API，`config.yaml` 的 `cap.models`）。答案存在 `output/s3/cap/labels_<key>.jsonl`，重跑只問還沒有答案的文章。`deliver` 另寫 `output/s3/topics.csv`（原型格式，`group` = `cap_label`）給 S4 分組。
+模型由 vLLM（OpenAI 相容 API）或 LM Studio（`backend: lmstudio`，D-027）提供，見 `cap.models`；讀兩個模型的欄位用 `common.models.topic_codes`。答案存在 `output/s3/cap/labels_<key>.jsonl`，重跑只問還沒有答案的文章。`deliver` 另寫 `output/s3/topics.csv`（原型格式，`group` = `cap_label`）給 S4 分組。
 
 原型（棨翔）：每篇一個自訂主題，`resources/topics/topics.tsv`、`topics.py`（`run topics`，需要 LM Studio）。公開介面另有給 S4 用的 `LMStudio`、`label_all`。

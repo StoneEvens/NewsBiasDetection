@@ -54,13 +54,17 @@ def e2_topic_reliable(topics: list[dict], human_sample: list[dict] | None = None
     不使用已合併的 agree/cap_code 欄位代替兩模型標籤。
     human_sample 保留為可選的額外人工比較，不影響上述六個指標。
     """
+    from common.models import CAP_PREFIX, N_MODELS, topic_keys
     from steps.s7_eval.e2_checks import s3_eval
     for line, row in enumerate(topics, 1):
         if not isinstance(row, dict):
             raise ValueError(f"第 {line} 筆必須是 object")
-        for key in ("cap_code_gpt", "cap_code_gemma"):
-            if key not in row or (row[key] is not None and type(row[key]) is not int):
-                raise ValueError(f"第 {line} 筆的 {key} 必須存在，值為整數或 null")
+        keys = [CAP_PREFIX + k for k in topic_keys(row)]   # cap_code_<模型鍵>，依 config（Plan C）
+        if len(keys) != N_MODELS:
+            raise ValueError(f"第 {line} 筆應有 {N_MODELS} 個 {CAP_PREFIX}<模型鍵> 欄位，實際為 {keys}")
+        for key in keys:
+            if row[key] is not None and type(row[key]) is not int:
+                raise ValueError(f"第 {line} 筆的 {key} 必須是整數或 null")
     result = s3_eval(topics)
     out = [Metric("E2", name, result[name],
                   n=result["valid_count"] if name == "alpha" else result["total"],
