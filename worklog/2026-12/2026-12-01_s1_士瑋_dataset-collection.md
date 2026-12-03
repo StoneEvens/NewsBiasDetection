@@ -6,7 +6,7 @@ step: s1
 status: 完成
 branch: s5/士瑋-deliver
 commit: 未 commit
-decisions: [D-018_s2-time-split-corpus.md]
+decisions: [D-019_s2-time-split-corpus.md]
 ---
 
 # 用蒐集工具收 2021-01 到 2026-11 的 dataset：188,340 篇（7 家，不含 UDN），以及兩台機器的環境
@@ -58,4 +58,4 @@ decisions: [D-018_s2-time-split-corpus.md]
 
 ## 對規範文件的影響
 
-- 《協作規範》第 2 節 S1：資料改為 dataset 2021-01..2026-11（`news.sqlite`），不含 UDN；S2 使用 2021-01..2026-10（D-018）。
+- 《協作規範》第 2 節 S1：資料改為 dataset 2021-01..2026-11（`news.sqlite`），不含 UDN；S2 使用 2021-01..2026-10（D-019）。

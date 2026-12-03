@@ -3,7 +3,7 @@
 負責人：棨翔
 公開介面：其他步驟只能 import 這個檔案列出的名稱，不要 import 本資料夾的其他模組。
 
-交付檔（提議 D-022，沿用 D-009 的矩陣格式）：s5_axes_v<版本>.csv（語意軸定義）、s5_bias_v<版本>.npy、
+交付檔（提議 D-023，沿用 D-009 的矩陣格式）：s5_axes_v<版本>.csv（語意軸定義）、s5_bias_v<版本>.npy、
 s5_intensity_v<版本>.npy（文章 × 軸，float32）、s5_score_rows_v<版本>.csv（列索引：article_id）。
 管線內部仍是 output/s5/score/ 的 bias.npy、intensity.npy、docs.csv（S6 原型直接讀）。
 """
@@ -18,7 +18,7 @@ from steps.s5_microframe.deliver import run_deliver
 
 def load_scores(article_ids=None, axis_ids=None, feature: str | None = None,
                 axes_version: int | None = None):
-    """文章 microframe 分數（協作規範 S5，D-022）。只讀需要的列與欄（矩陣用 mmap 開啟）。
+    """文章 microframe 分數（協作規範 S5，D-023）。只讀需要的列與欄（矩陣用 mmap 開啟）。
 
     article_ids、axis_ids：要的文章與軸（None = 全部；順序依傳入的順序，不存在的會報錯）。
     feature："bias" 或 "intensity"；None = 兩者。axes_version：交付檔版本（s5_*_v<版本>），None = 最新版。

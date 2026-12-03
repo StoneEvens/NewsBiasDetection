@@ -1,4 +1,4 @@
-"""S5 (D-022): axis definitions, sources and load_scores()."""
+"""S5 (D-023): axis definitions, sources and load_scores()."""
 import sys
 from pathlib import Path
 

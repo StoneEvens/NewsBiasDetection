@@ -17,7 +17,7 @@ def _load(name: str, version: int | None = None) -> list[dict]:
 
 
 def load_frames_llm(version: int | None = None) -> list[dict]:
-    """讀 s4_frames_llm（兩個模型投票的框架標籤；frames 為強度最高的至多 3 個，frames_all 為全部，D-021）。"""
+    """讀 s4_frames_llm（兩個模型投票的框架標籤；frames 為強度最高的至多 3 個，frames_all 為全部，D-022）。"""
     return _load("frames_llm", version)
 
 

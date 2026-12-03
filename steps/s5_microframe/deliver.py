@@ -1,4 +1,4 @@
-"""S5 交付檔（D-022，提議）：語意軸定義與文章 microframe 分數。
+"""S5 交付檔（D-023，提議）：語意軸定義與文章 microframe 分數。
 
     python -m steps.s5_microframe.run deliver
 

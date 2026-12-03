@@ -6,20 +6,20 @@ step: s4
 status: 完成
 branch: s4/士瑋-gptoss-labels
 commit: 未 commit
-decisions: [D-020_s4-gptoss-all-articles.md, D-021_s4-contract-frames.md, D-017_contract-fields-s3-s4.md]
+decisions: [D-021_s4-gptoss-all-articles.md, D-022_s4-contract-frames.md, D-017_contract-fields-s3-s4.md]
 ---
 
 # S4 用 gpt-oss-20b 與 gemma-4-31B-it 投票標完 185,257 篇的框架（Cook F1 0.695，test 0.729）
 
 ## 這次做了什麼
 
-- 依 S3 的模型（D-019），用 openai/gpt-oss-20b 跑 S4 的 `cook` 與 `llm_labels`，資料是 s2_articles_v2 與 S5（Qwen3-Embedding-4B）在 2021-01 到 2026-10 語料上的結果。
+- 依 S3 的模型（D-020），用 openai/gpt-oss-20b 跑 S4 的 `cook` 與 `llm_labels`，資料是 s2_articles_v2 與 S5（Qwen3-Embedding-4B）在 2021-01 到 2026-10 語料上的結果。
 - 重新抓 Cook et al. 的文章全文：`python tools/cook_collection/fetch_framing_dataset.py --contact example@gmail.com`，353 個連結中 338 篇成功（184 直接、127 繁體版本、42 Internet Archive），2 篇太短，13 篇失敗（FT 中文網付費 6、路透中文網 robots 不允許且無存檔 6、404 1）。需要 `opencc-python-reimplemented`（工具本身就要求，但沒寫進 `requirements.txt`）。
 - 程式改動（向下相容）：
   - `steps/s3_topics/topics.py`：`LMStudio` 的 openai API 有設定 `reasoning_effort` 時才送。
   - `steps/s4_frames/llm_labels.py`：`make_client` 傳 `reasoning_effort`；`per_month` 接受 `all`（不抽樣）。
   - `tests/test_llm_labels.py`：加 `test_per_month_all_and_reasoning_effort_pass_through`。
-- D-020 提議（S4 負責人是襄茗，待她確認）。
+- D-021 提議（S4 負責人是襄茗，待她確認）。
 - 2026-11-28 到 30 補充：加上 gemma-4-31B-it 一起投票（與 S3 相同的兩個模型）。`llm_labels.py` 再加兩個向下相容的選項：模型可各自設 `base_url`；`offline: true` 的模型只用快取（gpt-oss 的答案都在快取，gemma 佔用兩張 GPU 時不必開 gpt-oss 的伺服器）。`tests/test_llm_labels.py` 加 `test_offline_model_uses_cache_only`。
 
 ## 結果與數字
@@ -42,14 +42,14 @@ decisions: [D-020_s4-gptoss-all-articles.md, D-021_s4-contract-frames.md, D-017_
   - 投票的各框架 F1：Economic 0.85、External_regulation 0.84、Security_and_defense 0.77、Crime_and_punishment 0.75、Policy_prescription 0.74、Health_and_safety 0.73、Capacity_and_resources 0.68、Cultural_identity 0.68、Public_opinion 0.63、Quality_of_life 0.60、Fairness 0.56、Political 0.50、Morality 0.49、Legality 0.47。
   - `vote_ours.csv` 185,257 列，兩個模型都有答案的 185,252 篇（gpt-oss 缺 4、gemma 缺 1；缺答的文章投票為空）。每篇平均 2.46 個框架，7.1% 沒有框架。框架比例：Quality_of_life 32%、Economic 29%、Policy_prescription 29%、Capacity_and_resources 28%、Public_opinion 23%、Health_and_safety 20%、Crime_and_punishment 18%、Legality 13%、External_regulation 13%、Political 11%、Morality 10%、Security_and_defense 9%、Fairness 8%、Cultural_identity 3%。
   - gemma 的速度比 S3（每秒 3.4 篇）慢，因為 S4 的 prompt 含 14 個框架的中英文定義，且每篇要輸出 14 個強度；兩張 GPU 都在 99% 到 100%。
-- 2026-11-30 交付 `output/s4/s4_frames_llm_v1.jsonl`（D-021）：185,252 篇（5 篇任一模型沒有答案，未放入）。`frames` 為平均強度最高的至多 3 個框架（名稱）：3 個 80,339 篇、2 個 51,749 篇、1 個 39,979 篇、0 個 13,185 篇；`frames_all` 為全部判定使用的框架，其中 43,073 篇超過 3 個。各框架篇數（`frames_all`）：Quality_of_life 59,333、Economic 53,867、Policy_prescription 53,492、Capacity_and_resources 51,742、Public_opinion 43,195、Health_and_safety 36,805、Crime_and_punishment 32,455、Legality 24,603、External_regulation 23,734、Political 19,630、Morality 19,213、Security_and_defense 17,329、Fairness 15,139、Cultural_identity 5,882。`votes`、`agreement` 為 null（沒有定義）。`python -m common.check s4_frames_llm output/s4/s4_frames_llm_v1.jsonl` 全部通過。
+- 2026-11-30 交付 `output/s4/s4_frames_llm_v1.jsonl`（D-022）：185,252 篇（5 篇任一模型沒有答案，未放入）。`frames` 為平均強度最高的至多 3 個框架（名稱）：3 個 80,339 篇、2 個 51,749 篇、1 個 39,979 篇、0 個 13,185 篇；`frames_all` 為全部判定使用的框架，其中 43,073 篇超過 3 個。各框架篇數（`frames_all`）：Quality_of_life 59,333、Economic 53,867、Policy_prescription 53,492、Capacity_and_resources 51,742、Public_opinion 43,195、Health_and_safety 36,805、Crime_and_punishment 32,455、Legality 24,603、External_regulation 23,734、Political 19,630、Morality 19,213、Security_and_defense 17,329、Fairness 15,139、Cultural_identity 5,882。`votes`、`agreement` 為 null（沒有定義）。`python -m common.check s4_frames_llm output/s4/s4_frames_llm_v1.jsonl` 全部通過。
 - 2026-12-01 交付 `output/s4/s4_frames_llm_v2.jsonl`：同 v1 的 185,252 篇與 `frames`、`frames_all`，另把 `votes` 填入兩個模型對 14 個框架的強度（`{"gpt": {...}, "gemma": {...}}`，取自 `labels_ours.csv`），`agreement` 仍為 null（計算方式待定）。`python -m common.check s4_frames_llm output/s4/s4_frames_llm_v2.jsonl` 全部通過。S6 現在讀 `vote_ours.csv` 的 14 個框架 0/1（等同 `frames_all`），沒有讀 `votes`、`agreement`；之後改讀交付檔時要用 `frames_all`，否則 23% 的文章會少標籤。
 - 測試：`python -m pytest -q` 191 passed。
 - 契約檢查：未跑。S4 的輸出仍是原型格式（`vote_*.csv`，框架用名稱），s4_frames_llm 契約待 D-017。
 
 ## 決定與理由
 
-- 見 D-020。用 gpt-oss-20b 是為了與 S3 同模型；`reasoning_effort: low` 與 S3 相同。
+- 見 D-021。用 gpt-oss-20b 是為了與 S3 同模型；`reasoning_effort: low` 與 S3 相同。
 - 全部文章：每月 1,000 篇是襄茗為了快速實驗的設定；後續實驗需要全部文章。`per_month` 設成很大的數字仍會少 1,265 篇，因為 `sample_by_month` 讓每家媒體同數量，某家當月文章少時其他家也被截到同數量（2025-12 CTi News 只有 5 篇，少 374 篇；2024-10 PTS 244 篇，少 164 篇；2021-12 ETtoday，少 45 篇），所以加了 `per_month: all`。
 - `think: true`：gpt-oss 一定會推理，`think: false` 會在 prompt 後加 `/no_think` 且只給 400 tokens，可能還沒答就用完。`think: true` 用 `think_max_tokens`（設 4000）。
 
@@ -70,10 +70,10 @@ decisions: [D-020_s4-gptoss-all-articles.md, D-021_s4-contract-frames.md, D-017_
 
 - 下一步：S6（棨翔）可用 `vote_ours.csv` 的全部文章（兩模型投票）。缺答的 5 篇要重跑時，gpt-oss 的 4 篇需要開 gpt-oss 伺服器並拿掉 `offline`。
 - 交給誰／等誰：
-  - 襄茗（S4 負責人）：確認 D-020；`config.yaml` 的 `llm_labels.models` 與 `per_month` 預設值是否改；`STATUS.md` 的 s4 列由她更新（`s4_frames_llm_v1` 已交付，185,252 篇）。
+  - 襄茗（S4 負責人）：確認 D-021；`config.yaml` 的 `llm_labels.models` 與 `per_month` 預設值是否改；`STATUS.md` 的 s4 列由她更新（`s4_frames_llm_v1` 已交付，185,252 篇）。
   - 棨翔（S6）：改讀 `s4_frames_llm` 時用 `frames_all`（等同現在的 `vote_ours.csv`）。
-  - 全組：`votes` 用完整強度、`agreement` 的算法待確認（D-021）。
-  - 彥勳：S4 契約已依 D-021 修改 `common/contracts.py`（框架名稱、`frames_all`、`votes`、`agreement` 可為 null），協作規範第 3 節待寫回；`votes`、`agreement` 的定義待定。
+  - 全組：`votes` 用完整強度、`agreement` 的算法待確認（D-022）。
+  - 彥勳：S4 契約已依 D-022 修改 `common/contracts.py`（框架名稱、`frames_all`、`votes`、`agreement` 可為 null），協作規範第 3 節待寫回；`votes`、`agreement` 的定義待定。
   - 棨翔：`tools/cook_collection/` 需要 `opencc-python-reimplemented`，可考慮寫進 `requirements.txt`。
 - 需要誰先交什麼：無。
 

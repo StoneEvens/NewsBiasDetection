@@ -6,7 +6,7 @@ step: s2
 status: 完成
 branch: s2/士瑋-time-split
 commit: 未 commit
-decisions: [D-018_s2-time-split-corpus.md, D-016_split-rule-handoff.md]
+decisions: [D-019_s2-time-split-corpus.md, D-016_split-rule-handoff.md]
 ---
 
 # S2 交付 s2_articles_v2：2021-01 到 2026-10 共 186,327 篇，以行清理、近似重複 dup_group、依時間切 70/20/10
@@ -20,7 +20,7 @@ decisions: [D-018_s2-time-split-corpus.md, D-016_split-rule-handoff.md]
 - `segment.py`：空白全文不送 CKIP（原本會讓 CKIP 丟 `ValueError: max() arg is an empty sequence`），以及讀 `preprocess.include_title`。
 - `common/contracts.py` 的 `split_ratio` 目標改為 70/20/10（組會已確認），`tests/test_contracts.py` 的測試資料跟著改。
 - 新增 `tests/test_s2_lines.py`（清理規則、模板行、dup_group、切點、空白全文）。
-- D-018 定案，D-016 標為已取代。
+- D-019 定案，D-016 標為已取代。
 
 ## 結果與數字
 
@@ -66,7 +66,7 @@ decisions: [D-018_s2-time-split-corpus.md, D-016_split-rule-handoff.md]
 - 交給誰／等誰：
   - 棨翔（S1）：S2 的語料改為 dataset 的 2021-01 到 2026-10 全部文章，請決定 `config.yaml` 的 `load` 預設值是否跟著改；蒐集工具的台語文修正在 PR `s1/士瑋-taigi-fix`。
   - 棨翔（S6）、襄茗（S4）、建幃（S7）：split 改為依時間，期間見上；原型的 12,544 篇只與 2026-01..10 重疊。
-  - 彥勳：協作規範第 3 節要寫回 D-018。
+  - 彥勳：協作規範第 3 節要寫回 D-019。
 - 需要誰先交什麼：無。
 
 ## 對規範文件的影響

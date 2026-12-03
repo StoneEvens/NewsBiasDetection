@@ -1,4 +1,4 @@
-"""S4 交付檔：s4_frames_llm_v<版本>.jsonl（D-021），由 llm_labels 的投票結果組成。
+"""S4 交付檔：s4_frames_llm_v<版本>.jsonl（D-022），由 llm_labels 的投票結果組成。
 
     python -m steps.s4_frames.run deliver
 
@@ -8,9 +8,9 @@
   強度相同時依 FRAME_KEYS 的順序）。
 - frames_all：投票判定使用的全部框架，依平均強度由高到低。
 - votes：每個投票模型的原始輸出，14 個框架各自的強度（0 沒有、1 順帶提及、2 明確使用、3 核心），
-  例如 {"gpt": {"Economic": 2, ...}, "gemma": {...}}（v2 起，D-021）。模型的鍵：名稱含 gpt -> "gpt"、
+  例如 {"gpt": {"Economic": 2, ...}, "gemma": {...}}（v2 起，D-022）。模型的鍵：名稱含 gpt -> "gpt"、
   含 gemma -> "gemma"，其餘用完整模型名稱。
-- agreement：尚未定義，暫為 null（D-021）。
+- agreement：尚未定義，暫為 null（D-022）。
 任一模型沒有答案的文章（投票為空）不放進交付檔，篇數寫進說明檔。
 契約檢查沒過就不寫檔；檔案已存在時不覆蓋（內容有改請升 llm_labels.deliver_version）。
 """

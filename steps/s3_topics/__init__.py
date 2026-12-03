@@ -1,6 +1,6 @@
 """S3 主題分類
 
-負責人：士瑋（原型由棨翔建立；CAP 雙模型與交付檔見 D-019）
+負責人：士瑋（原型由棨翔建立；CAP 雙模型與交付檔見 D-020）
 公開介面：其他步驟只能 import 這個檔案列出的函式，不要 import 本資料夾的其他模組。
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ def load_topics(version: int | None = None) -> list[dict]:
 
 
 def in_scope_ids(version: int | None = None) -> set[str]:
-    """研究範圍內的 article_id（契約的 in_scope 欄位）。範圍為全部主題（D-007），s3_topics_v1 起每篇都是 true（D-019）。"""
+    """研究範圍內的 article_id（契約的 in_scope 欄位）。範圍為全部主題（D-007），s3_topics_v1 起每篇都是 true（D-020）。"""
     return {r["article_id"] for r in load_topics(version) if r["in_scope"]}
 
 

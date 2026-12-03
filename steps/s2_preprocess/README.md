@@ -4,7 +4,7 @@
 |---|---|
 | 負責人 | 士瑋 |
 | 期限 | 11/20 |
-| 輸入 | S1 的樣本 `output/s1/articles.jsonl.gz`；v2 用 dataset 的 2021-01 到 2026-10 全部文章（186,639 篇，`load.months: "2021-01..2026-10"`、`per_month: null`，D-018） |
+| 輸入 | S1 的樣本 `output/s1/articles.jsonl.gz`；v2 用 dataset 的 2021-01 到 2026-10 全部文章（186,639 篇，`load.months: "2021-01..2026-10"`、`per_month: null`，D-019） |
 | 輸出 | `s2_articles_v<版本>.jsonl` |
 | 公開介面 | `load_articles()` |
 | 評估節點 | E1 |
@@ -15,7 +15,7 @@
 
 article_id 由這一步產生：媒體代碼_網址 SHA-1 前 10 碼。之後所有步驟都靠它對回文章，不得另編。
 
-規則見 D-018（取代 D-016）：
+規則見 D-019（取代 D-016）：
 
 | 部分 | 檔案 | 規則 |
 |---|---|---|

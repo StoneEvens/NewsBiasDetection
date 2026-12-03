@@ -6,7 +6,7 @@ step: s3
 status: 完成
 branch: s3/士瑋-cap-topics
 commit: 未 commit
-decisions: [D-019_s3-cap-two-models.md, D-017_contract-fields-s3-s4.md, D-007_all-topics.md]
+decisions: [D-020_s3-cap-two-models.md, D-017_contract-fields-s3-s4.md, D-007_all-topics.md]
 ---
 
 # S3 交付 s3_topics_v1：186,327 篇，gpt-oss-20b 與 gemma-4-31B-it 標 CAP 主要議題，一致 70.6%
@@ -15,7 +15,7 @@ decisions: [D-019_s3-cap-two-models.md, D-017_contract-fields-s3-s4.md, D-007_al
 
 - 用兩個模型替 s2_articles_v2 的每篇文章標一個 CAP 主要議題（另加 0 = 無政策議題／其他），照契約產生 `s3_topics_v1`。
 - 新增 `steps/s3_topics/cap.py`（呼叫 vLLM 的兩個模型、存答案、可續跑）與 `deliver.py`（組交付檔與給 S4 的 `topics.csv`），`run.py` 加 `cap`、`deliver`，`config.yaml` 加 `cap` 段落，類別定義放 `resources/cap/categories.json`。
-- 新增 `tests/test_s3_cap.py`。D-019 定案。
+- 新增 `tests/test_s3_cap.py`。D-020 定案。
 
 ## 結果與數字
 
@@ -32,7 +32,7 @@ decisions: [D-019_s3-cap-two-models.md, D-017_contract-fields-s3-s4.md, D-007_al
 
 ## 決定與理由
 
-- 見 D-019。重點：CAP codebook 頁面列出 20 個主要議題（頁面文字說 21 個，但只列出 20 個，沒有 11 與 23），全用；新聞有大量非政策內容，所以另加 0，避免模型把娛樂、體育硬塞進政策議題。
+- 見 D-020。重點：CAP codebook 頁面列出 20 個主要議題（頁面文字說 21 個，但只列出 20 個，沒有 11 與 23），全用；新聞有大量非政策內容，所以另加 0，避免模型把娛樂、體育硬塞進政策議題。
 - `in_scope` 全部 true：研究範圍是全部主題（D-007），不再挑特定主題。`analysis_value` 留 null，不影響後續實驗。
 - `article_id` 沿用 s2_articles 的（S2 產生），契約要求 S3 與 S2 一一對應。
 - 一致才給 `cap_code`：兩個模型不同的地方多半是類別邊界本來就模糊（國防與國際事務、無政策與國內商業），留 null 讓下游自己決定要不要用單一模型的代碼。
@@ -55,7 +55,7 @@ decisions: [D-019_s3-cap-two-models.md, D-017_contract-fields-s3-s4.md, D-007_al
 
 - 下一步：S4（襄茗）可以讀 `output/s3/topics.csv` 的 `group`；S8 用 `cap_code` 或 `cap_label` 分議題。
 - 交給誰／等誰：
-  - 彥勳：D-017 的 S3 部分已照契約交付（D-019），S4 部分仍待定；協作規範第 3 節要寫回 D-019。
+  - 彥勳：D-017 的 S3 部分已照契約交付（D-020），S4 部分仍待定；協作規範第 3 節要寫回 D-020。
   - 襄茗：`topics.csv` 只有 `set=ours`，Cook 的文章沒有主題，會歸為 `other`。
 - 需要誰先交什麼：無。
 

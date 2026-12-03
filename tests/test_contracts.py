@@ -24,7 +24,7 @@ def s2_row(i, split="train", dup=None, outlet="ltn"):
 
 
 def make_s2(n=100):
-    splits = ["train"] * 70 + ["valid"] * 20 + ["test"] * 10       # D-018
+    splits = ["train"] * 70 + ["valid"] * 20 + ["test"] * 10       # D-019
     return [s2_row(i, splits[i % 100]) for i in range(n)]
 
 
@@ -54,7 +54,7 @@ def test_s4_frame_codes():
     assert len(errs) == 3            # 16 in frames and frames_all; 4 frames in frames (frames_all has no limit)
 
 
-def test_s4_frame_names_and_null_votes():   # D-021
+def test_s4_frame_names_and_null_votes():   # D-022
     rows = [{"article_id": "a", "frames": ["Economic", "Political"], "frames_all": ["Economic", "Political"],
              "votes": None, "agreement": None},
             {"article_id": "b", "frames": ["Economic", "Morality", "Political"],

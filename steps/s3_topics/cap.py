@@ -1,4 +1,4 @@
-"""S3 (cap) (python -m steps.s3_topics.run cap): CAP major topic of every article, by two models (D-019).
+"""S3 (cap) (python -m steps.s3_topics.run cap): CAP major topic of every article, by two models (D-020).
 
 Each model in `cap.models` reads the article's title and the first `max_chars` characters of
 the cleaned text (s2_articles) and answers one CAP major topic code (Comparative Agendas

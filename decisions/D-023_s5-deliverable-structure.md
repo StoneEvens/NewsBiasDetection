@@ -1,5 +1,5 @@
 ---
-id: D-022
+id: D-023
 title: S5 交付檔的資料結構：語意軸定義 CSV，文章分數為 NumPy 矩陣加索引檔
 status: 提議
 date: 2026-12-01
@@ -7,7 +7,7 @@ decided_by: 棨翔（S5 負責人）待確認；士瑋依《交付協議》S5 �
 steps: [s5, s6, s7, s8]
 ---
 
-# D-022 S5 交付檔的資料結構：語意軸定義 CSV，文章分數為 NumPy 矩陣加索引檔
+# D-023 S5 交付檔的資料結構：語意軸定義 CSV，文章分數為 NumPy 矩陣加索引檔
 
 延伸 D-009（矩陣格式），補上協作規範 S5 節要求的欄位、索引與版本。
 
@@ -28,7 +28,7 @@ steps: [s5, s6, s7, s8]
 1. `s5_axes_v<版本>.csv`（語意軸定義，順序即分數矩陣的欄順序）：`axis_id`、`pole_neg`（軸檔 `left`）、`pole_pos`（軸檔 `right`；bias 為正 = 偏向 `pole_pos`）、`source`（`moe_antonyms` 教育部反義詞候選、`frameaxis_wordnet` FrameAxis 的 WordNet 反義詞中譯，或兩者以 `;` 分隔）、`included`（全為 true），另加 `label_neg`、`label_pos`、`in_frame_set`（S6 設計 A）、`in_top1000`（S6 設計 B）、`axes_version`。
 2. `s5_bias_v<版本>.npy`、`s5_intensity_v<版本>.npy`：文章 × 軸，float32 存檔（計算用 float64），列順序同 `s5_score_rows_v<版本>.csv`（`row`、`article_id`、`outlet`、`month`、`split`），欄順序同 `s5_axes`。
 3. `axes_version`：軸檔名稱加 MD5 前 8 碼（目前 `axes_zh_v2-eaddb39a`），寫在 `s5_axes` 與說明檔；S6 記錄它。
-4. 計算範圍：S5 有分數的全部文章（`in_scope` 全為 true，D-019）；詞彙少於 `vocabulary.min_words_per_article` 或沒有正文的文章沒有分數。
+4. 計算範圍：S5 有分數的全部文章（`in_scope` 全為 true，D-020）；詞彙少於 `vocabulary.min_words_per_article` 或沒有正文的文章沒有分數。
 5. 軸表改版：全部重算（`score` 約 1.3 分鐘），升交付版本。
 6. 高相關軸：沿用軸準備工具（|r| > 0.8 合併，D-012），被合併、剔除的軸不列在交付檔。
 7. 讀取：`steps.s5_microframe.load_scores(article_ids, axis_ids, feature, axes_version)`，只讀需要的列與欄，回傳 dict（`article_ids`、`axis_ids`、`axes_version`、`bias`、`intensity`）。

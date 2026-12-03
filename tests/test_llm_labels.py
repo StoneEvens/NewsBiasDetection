@@ -223,7 +223,7 @@ def test_sample_by_month_prefers_labelled_and_grows():
 
 
 def test_per_month_all_and_reasoning_effort_pass_through():
-    # D-020: "all" means every article S5 scored; a number keeps the monthly sample
+    # D-021: "all" means every article S5 scored; a number keeps the monthly sample
     assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": "all"}})["per_month"] == "all"
     assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": 500}})["per_month"] == 500
     s = settings({"llm_labels": {"models": [{"model": "openai/gpt-oss-20b", "think": True,
@@ -240,7 +240,7 @@ def test_offline_model_uses_cache_only():
         c("prompt", [])
 
 
-def test_deliver_top3_by_strength_and_all():   # D-021
+def test_deliver_top3_by_strength_and_all():   # D-022
     from common.frames import FRAME_NAMES
     from steps.s4_frames.deliver import build_rows
     row = {"doc_id": "u1", **{f: 0.0 for f in FRAME_NAMES}, **{f"mean_{f}": 0.0 for f in FRAME_NAMES}}

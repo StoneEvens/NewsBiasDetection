@@ -1,7 +1,7 @@
 """S5：詞彙與向量（output/s5/embed/，需要 GPU），每篇文章每條軸的 bias 與 intensity（output/s5/score/）。
 
     python -m steps.s5_microframe.run [embed] [score]
-    python -m steps.s5_microframe.run deliver     交付檔 s5_axes、s5_bias、s5_intensity、s5_score_rows（D-022）"""
+    python -m steps.s5_microframe.run deliver     交付檔 s5_axes、s5_bias、s5_intensity、s5_score_rows（D-023）"""
 import sys
 
 from common.runner import main

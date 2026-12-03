@@ -17,7 +17,7 @@ from common.io import read_jsonl
 
 
 def _csv_value(v: str):
-    """CSV 讀進來都是字串：空白 -> None，True/False -> bool，整數、小數 -> 數字，其餘維持字串（D-022）。"""
+    """CSV 讀進來都是字串：空白 -> None，True/False -> bool，整數、小數 -> 數字，其餘維持字串（D-023）。"""
     if v == "":
         return None
     if v in ("True", "true", "False", "false"):
