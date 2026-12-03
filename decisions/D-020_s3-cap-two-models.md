@@ -39,3 +39,5 @@ steps: [s3, s4, s8]
 - 下游步驟：S4 讀 `topics.csv` 的 `group`；S8 依 `cap_code` 或 `cap_label` 分議題比較。`in_scope_ids()` 回傳全部文章。
 - D-017：S3 的部分以本決定照契約交付；S4 的部分仍待彥勳。
 - 文件：協作規範第 3 節 s3_topics 的類別來源、代碼 0、`in_scope` 與 `analysis_value` 的現行用法，待更新（由彥勳寫回）。
+
+> 2026-12-04：模型欄位的名稱（gpt／gemma）已由 D-024 取代，改依 config 的模型鍵命名；其餘不變。

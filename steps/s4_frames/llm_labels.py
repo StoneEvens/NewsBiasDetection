@@ -185,6 +185,31 @@ def sample_by_month(docs, per_month, seed, prefer=()):
     return pd.concat(parts).sort_index()
 
 
+def voting_models(cap: dict, options: dict) -> list[dict]:
+    """S4's two voting models are S3's (cap.models, D-021): one list in the config, so the keys in
+    s3_topics and s4_frames_llm are the same (D-024). From each cap entry: key, model, base_url,
+    concurrency, offline; vLLM (the default backend) is asked through the OpenAI API with the entry's
+    reasoning effort (none = thinking off), LM Studio (backend: lmstudio) through its native API with
+    thinking off. llm_labels.model_options.<key> adds or overrides S4-only settings (think,
+    send_reasoning, note, reasoning_effort, api, ...)."""
+    from common.models import config_keys
+    config_keys(cap, "cap")
+    out = []
+    for c in cap.get("models") or []:
+        m = {k: c[k] for k in ("key", "model", "base_url", "concurrency", "offline") if c.get(k) is not None}
+        if c.get("backend") == "lmstudio":
+            m["api"] = "native"
+        else:
+            m["api"] = "openai"
+            if str(c.get("reasoning", "low")) != "none":
+                m["reasoning_effort"] = str(c.get("reasoning", "low"))
+        m["think"] = False
+        m.update(options.get(c["key"]) or {})
+        m["vote"] = True
+        out.append(m)
+    return out
+
+
 def settings(cfg):
     """llm_labels section; settings it leaves out come from the topics section."""
     f = cfg.get("llm_labels") or {}
@@ -221,25 +246,27 @@ def settings(cfg):
     }
     for k in ("base_url", "api", "context_length"):
         s[k] = get(k, None) if get(k, None) not in (None, "") else t.get(k)
-    models = f.get("models")
-    if not models:   # the single model of the old setup
-        models = [{"model": old.get("model") or t.get("model"), "think": bool(old.get("think", False))}]
+    if f.get("models"):
+        raise ValueError("llm_labels.models is no longer used: S4 votes with S3's two models, cap.models "
+                         "(D-021, D-024); S4-only settings go in llm_labels.model_options.<key>, other "
+                         "models in llm_labels.extra_models")
     s["models"] = []
-    for m in models:
+    for m in voting_models(cfg.get("cap") or {}, f.get("model_options") or {}) + \
+            [dict(x, vote=bool(x.get("vote", False))) for x in f.get("extra_models") or []]:
         m = {"model": m} if isinstance(m, str) else dict(m)
         if not m.get("model"):
-            raise ValueError("llm_labels.models: every entry needs a model name as LM Studio lists it")
+            raise ValueError("llm_labels: every model needs a model name as LM Studio lists it")
         m["think"] = bool(m.get("think", False))
         m["note"] = str(m.get("note") or "")
         if m["note"] and m["note"] not in s["notes"]:
-            raise ValueError(f"llm_labels.models: note {m['note']!r} is not in llm_labels.notes")
+            raise ValueError(f"llm_labels: note {m['note']!r} is not in llm_labels.notes")
         m["vote"] = bool(m.get("vote", True))
         m["send_reasoning"] = bool(m.get("send_reasoning", True))   # false: never send the thinking setting
         m.setdefault("concurrency", s["concurrency"])
         m["source"] = source_name(m["model"], m["think"], m["note"])
         s["models"].append(m)
     if len({m["source"] for m in s["models"]}) < len(s["models"]):
-        raise ValueError("llm_labels.models: a model appears twice with the same thinking setting and note")
+        raise ValueError("llm_labels: a model appears twice (cap.models and extra_models) with the same thinking setting and note")
     if s["vote"] not in ("majority", "mean"):
         raise ValueError("llm_labels.vote: majority or mean")
     if s["cutoff"] not in ("share", "fixed", "f1"):
@@ -255,27 +282,41 @@ def source_name(model, think, note=""):
 
 
 def gather(cfg, s):
-    """Scored Cook articles (rows as output/s4/cook/docs.csv) and the sample of ours:
-    {set: DataFrame(doc_id, outlet, title, text, group)}."""
+    """Scored Cook articles (rows as output/s4/cook/docs.csv) and our articles from the S2
+    deliverable (s2_articles, through load_articles; Plan C): {set: DataFrame(doc_id, outlet,
+    title, text, group)}. doc_id is the article's URL, as in the cache and vote_*.csv.
+    group (only shown in check_sample.csv): Cook's from output/s3/topics.csv as before, ours the
+    agreed CAP label of s3_topics when there is one, else "other"."""
     need = [(cfg.step_dir("cook") / f, "cook") for f in ("docs.csv", "labels.csv", "articles.jsonl.gz")]
-    need += [(cfg.step_dir("topics") / "topics.csv", "topics")]
-    if "ours" in s["sets"]:
-        need += [(cfg.step_dir("score") / "docs.csv", "score"), (cfg.step_dir("clean") / "articles.jsonl.gz", "clean")]
     for fpath, step in need:
-        if not fpath.exists():
+        if "cook" in s["sets"] and not fpath.exists():
             raise RuntimeError(f"{fpath} is missing. Run 'python run.py {step}' first.")
-    topics = pd.read_csv(cfg.step_dir("topics") / "topics.csv", encoding="utf-8-sig", keep_default_na=False)
-    text = {a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("cook") / "articles.jsonl.gz")}
-    cook = pd.read_csv(cfg.step_dir("cook") / "docs.csv", encoding="utf-8-sig")[["doc_id"]]
-    cook["outlet"] = [text[d].get("outlet", "") for d in cook["doc_id"]]
-    out = {"cook": cook}
+    out, text, group = {}, {}, {}
+    if "cook" in s["sets"]:
+        text.update({a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("cook") / "articles.jsonl.gz")})
+        cook = pd.read_csv(cfg.step_dir("cook") / "docs.csv", encoding="utf-8-sig")[["doc_id"]]
+        cook["outlet"] = [text[d].get("outlet", "") for d in cook["doc_id"]]
+        tfile = cfg.step_dir("topics") / "topics.csv"
+        if tfile.exists():
+            t = pd.read_csv(tfile, encoding="utf-8-sig", keep_default_na=False)
+            group.update(t[t["set"] == "cook"].set_index("doc_id")["group"].to_dict())
+        out["cook"] = cook
     if "ours" in s["sets"]:
-        ours = pd.read_csv(cfg.step_dir("score") / "docs.csv", encoding="utf-8-sig")
+        from steps.s2_preprocess import load_articles
+        arts = load_articles()
+        text.update({a["url"]: a for a in arts})
+        ours = pd.DataFrame({"doc_id": [a["url"] for a in arts], "outlet": [a["outlet"] for a in arts],
+                             "month": [a["month"] for a in arts]})
+        try:
+            from steps.s3_topics import load_topics
+            url = {a["article_id"]: a["url"] for a in arts}
+            group.update({url[r["article_id"]]: r["cap_label"] for r in load_topics()
+                          if r["cap_label"] and r["article_id"] in url})
+        except FileNotFoundError:
+            log.info("No s3_topics yet: check_sample.csv shows every group as other")
         if s["per_month"] == "all":
-            log.info("Our articles: all %d that S5 scored (per_month: all)", len(ours))
+            log.info("Our articles: all %d of s2_articles (per_month: all)", len(ours))
         elif s["per_month"]:
-            if "month" not in ours:
-                raise RuntimeError("output/s5/score/docs.csv has no month column; rerun 'python run.py score'")
             lab = cfg.step_dir("llm_labels") / "labels_ours.csv"
             prefer = pd.read_csv(lab, encoding="utf-8-sig", usecols=["doc_id"])["doc_id"] if lab.exists() else []
             ours = sample_by_month(ours, s["per_month"], s["sample_seed"], prefer)
@@ -283,16 +324,11 @@ def gather(cfg, s):
                      ", ".join(f"{m} {n}" for m, n in ours.groupby("month").size().items()))
         else:
             ours = sample_ours(ours, s["sample_size"], s["sample_seed"], s["sample_base"])
-        ours = ours[["doc_id", "outlet"]].reset_index(drop=True)
-        want = set(ours["doc_id"])
-        text.update({a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("clean") / "articles.jsonl.gz")
-                     if a["doc_id"] in want})
-        out["ours"] = ours
+        out["ours"] = ours[["doc_id", "outlet"]].reset_index(drop=True)
     for name, df in out.items():
         df["title"] = [text[d].get("title") or "" for d in df["doc_id"]]
         df["text"] = [text[d].get("text") or "" for d in df["doc_id"]]
-        tp = topics[topics["set"] == name].set_index("doc_id")
-        df["group"] = df["doc_id"].map(tp["group"]).replace("", np.nan).fillna("other").astype(str)
+        df["group"] = [group.get(d) or "other" for d in df["doc_id"]]
     return {k: v for k, v in out.items() if k in s["sets"]}
 
 
@@ -305,7 +341,7 @@ class CacheOnly:
         self.model, self.fmt, self.stats = model, "", []
 
     def __call__(self, user, ids):
-        raise RuntimeError(f"{self.model} is offline (llm_labels.models offline: true) but an answer "
+        raise RuntimeError(f"{self.model} is offline (offline: true) but an answer "
                            "is missing from the cache; start its server and remove offline")
 
 
@@ -315,8 +351,9 @@ def make_client(s, m):
     if m.get("offline"):
         return CacheOnly(m["model"])
     t = {k: s[k] for k in ("base_url", "api", "context_length") if s[k] is not None}
-    if m.get("base_url"):                # a model on its own server (D-021)
-        t["base_url"] = m["base_url"]
+    for k in ("base_url", "api"):        # a model on its own server and API (D-021)
+        if m.get(k):
+            t[k] = m[k]
     t.update(model=m["model"], think=m["think"], send_reasoning=m["send_reasoning"],
              max_tokens=s["think_max_tokens"] if m["think"] else s["max_tokens"],
              timeout=s["think_timeout"] if m["think"] else s["timeout"])

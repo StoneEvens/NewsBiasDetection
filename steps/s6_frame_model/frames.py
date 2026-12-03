@@ -26,8 +26,18 @@ cut-off matches frame share (on out-of-fold scores of the training articles, the
 marked equals the share that use the frame). Frames with fewer than `min_articles` training
 articles on either side get no essence.
 
-Labels: Cook's articles with the coders' final labels; our labelled sample with the language
-models' labels (S4 (llm_labels), vote_ours.csv; unchecked until the hand check is done).
+Labels: Cook's articles with the coders' final labels; our articles with the language models'
+labels (s4_frames_llm's frames_all; unchecked until the hand check is done).
+
+Our articles are read only through the contract (Plan C): load_articles (tokens, for the word
+counts), load_topics, load_frames_llm, load_scores and load_words (vocabulary and word x axis
+scores; D-026). Cook's articles still come from S4 (cook), with the prototype's topic groups in
+output/s4/cook/topics.csv until the Cook split.
+
+Topic groups are weights (D-025): an article counts 1 in its topic when S3's two models agree,
+1/2 in each model's topic when they disagree (also when only one gave a valid code), and is left
+out of the within-topic part when neither did. Group sizes, min_group_side, the group weights and
+the variance behind k use the summed weights.
 
 Each design can read its own subset of the scored axes (`axis_sets`: an axis file per design;
 decided 23 Nov: B the 1,000-axis file, A the frame set). Evaluated in three designs (default A and
@@ -89,13 +99,13 @@ ESSENCES = ("today", "within_topic", "blend")
 
 # ------------------------------------------------------------------------------ data ----
 def load_cook(cfg, s):
+    """Cook's articles as prepared by S4 (cook), unchanged by Plan C (the Cook split is deferred).
+    Their topic groups are the prototype's, kept in output/s4/cook/topics.csv."""
     cook = cfg.step_dir("cook")
-    for f in ("bias.npy", "intensity.npy", "docs.csv", "labels.csv", "axes.csv", "articles.jsonl.gz"):
+    for f in ("bias.npy", "intensity.npy", "docs.csv", "labels.csv", "axes.csv", "articles.jsonl.gz", "topics.csv"):
         if not (cook / f).exists():
-            raise RuntimeError(f"output/s4/cook/{f} is missing. Run 'python run.py cook' first.")
-    tfile = cfg.step_dir("topics") / "topics.csv"
-    if not tfile.exists():
-        raise RuntimeError("No topics yet. Run 'python run.py topics' first.")
+            raise RuntimeError(f"output/s4/cook/{f} is missing. Run 'python run.py cook' first "
+                               "(topics.csv: Cook's topic groups, kept from the prototype).")
     docs = pd.read_csv(cook / "docs.csv", encoding="utf-8-sig")
     labels = pd.read_csv(cook / "labels.csv", encoding="utf-8-sig")
     if list(labels["doc_id"]) != list(docs["doc_id"]):
@@ -109,42 +119,71 @@ def load_cook(cfg, s):
             split = d["dataset_splits"].reindex(docs["doc_id"]).fillna("").astype(str).values
     if not (split == "test").any():
         log.warning("Cook's official split not found in %s: design A is skipped", dfile)
+    t = pd.read_csv(cook / "topics.csv", encoding="utf-8-sig", keep_default_na=False)
+    group = t[t["set"] == "cook"].set_index("doc_id")["group"].replace("", "other")
     return {"docs": docs, "frames": frames, "Y": labels[frames].values.astype(int),
             "B": np.load(cook / "bias.npy").astype(np.float64),
             "I": np.load(cook / "intensity.npy").astype(np.float64),
-            "groups": _groups(tfile, "cook", docs["doc_id"]), "split": split,
+            "groups": [{f"cook:{group.get(d, 'other')}": 1.0} for d in docs["doc_id"]], "split": split,
             "axes": pd.read_csv(cook / "axes.csv", dtype=str, encoding="utf-8-sig").fillna("")}
 
 
+def topic_weights(codes):
+    """An article's topic groups from its two models' CAP codes (Plan C, decided 3 Dec): both agree
+    -> weight 1 on that topic; otherwise 1/2 on each model's valid code (so 1/2 in all when only one
+    model gave a code); neither -> no group (left out of the within-topic essence only)."""
+    a, b = codes
+    if a is not None and a == b:
+        return {f"cap:{a}": 1.0}
+    return {f"cap:{c}": 0.5 for c in (a, b) if c is not None}
+
+
 def load_ours(cfg, s, frames):
-    """Our labelled sample: the rows of vote_ours.csv with a label for every frame."""
-    vfile = cfg.path(s["ours_labels"]) if s["ours_labels"] else cfg.step_dir("llm_labels") / "vote_ours.csv"
-    score = cfg.step_dir("score")
-    if not vfile.exists():
-        raise RuntimeError(f"{vfile} is missing. Run 'python run.py llm_labels' with ours in its sets first.")
-    for f in ("docs.csv", "bias.npy", "intensity.npy"):
-        if not (score / f).exists():
-            raise RuntimeError(f"output/s5/score/{f} is missing. Run 'python run.py score' first.")
-    v = pd.read_csv(vfile, encoding="utf-8-sig")
-    missing = [f for f in frames if f not in v.columns]
-    if missing:
-        raise RuntimeError(f"{vfile.name} has no labels for {missing}")
-    v = v[v[frames].notna().all(axis=1)].reset_index(drop=True)
-    sdocs = pd.read_csv(score / "docs.csv", encoding="utf-8-sig")
-    pos = pd.Series(np.arange(len(sdocs)), index=sdocs["doc_id"])
-    if not v["doc_id"].isin(pos.index).all():
-        raise RuntimeError(f"{vfile.name} has articles that S5 (score) did not score; rerun 'python run.py llm_labels'")
-    rows = pos.loc[v["doc_id"]].values
-    return {"docs": v[["doc_id", "outlet"]], "rows": rows, "Y": v[frames].values.astype(int),
-            "B": np.load(score / "bias.npy")[rows].astype(np.float64),
-            "I": np.load(score / "intensity.npy")[rows].astype(np.float64),
-            "groups": _groups(cfg.step_dir("topics") / "topics.csv", "ours", v["doc_id"])}
+    """Our articles, read only through the contract (Plan C): S2 tokens, S3 topics, S4 labels
+    (frames_all, the vote), S5 scores. Kept: scored articles that have labels."""
+    from common.models import topic_codes
+    from steps.s2_preprocess import load_articles
+    from steps.s3_topics import load_topics
+    from steps.s4_frames import load_frames_llm
+    from steps.s5_microframe import load_scores
+
+    fr = {r["article_id"]: r for r in load_frames_llm()}
+    sc = load_scores()
+    keep = [i for i, a in enumerate(sc["article_ids"]) if a in fr]
+    ids = [sc["article_ids"][i] for i in keep]
+    unknown = sorted({f for a in ids for f in fr[a]["frames_all"]} - set(frames))
+    if unknown:
+        raise RuntimeError(f"s4_frames_llm has frames Cook's labels lack: {unknown}")
+    Y = np.array([[f in fr[a]["frames_all"] for f in frames] for a in ids], dtype=int)
+    arts = {a["article_id"]: a for a in load_articles()}
+    top = {r["article_id"]: r for r in load_topics()}
+    log.info("Ours: %d scored articles with labels (of %d scored, %d labelled)", len(ids), len(sc["article_ids"]),
+             len(fr))
+    return {"docs": pd.DataFrame({"doc_id": [arts[a]["url"] for a in ids], "article_id": ids,
+                                  "outlet": [arts[a]["outlet"] for a in ids]}),
+            "tokens": [arts[a]["tokens"] for a in ids], "Y": Y,
+            "B": np.asarray(sc["bias"][keep], dtype=np.float64),
+            "I": np.asarray(sc["intensity"][keep], dtype=np.float64),
+            "groups": [topic_weights(topic_codes(top[a])) if a in top else {} for a in ids]}
 
 
-def _groups(tfile, name, ids):
-    t = pd.read_csv(tfile, encoding="utf-8-sig", keep_default_na=False)
-    t = t[t["set"] == name].set_index("doc_id")
-    return pd.Series(ids).map(t["group"]).replace("", np.nan).fillna("other").astype(str).values
+def as_group_matrix(groups):
+    """Articles x groups weights; a 1-D array of group labels becomes the one-hot matrix."""
+    g = np.asarray(groups)
+    if g.ndim == 1:
+        names = sorted(set(g.tolist()))
+        return (g[:, None] == np.asarray(names, dtype=object)[None, :]).astype(np.float64)
+    return g.astype(np.float64)
+
+
+def group_matrix(weights, names):
+    """Articles x groups: each article's weight in each group (rows of `weights` are dicts)."""
+    col = {n: j for j, n in enumerate(names)}
+    G = np.zeros((len(weights), len(names)))
+    for i, w in enumerate(weights):
+        for n, v in w.items():
+            G[i, col[n]] = v
+    return G
 
 
 def cook_counts(cfg, docs, vocab):
@@ -160,12 +199,16 @@ def cook_counts(cfg, docs, vocab):
     return sp.csr_matrix((np.array(vals, dtype=np.float64), (rows, cols)), shape=(len(docs), len(vocab)))
 
 
-def ours_counts(cfg, rows):
-    """Our articles' word counts from S5 (embed) (rows as output/s5/score/docs.csv)."""
-    f = cfg.step_dir("embed") / "doc_term.npz"
-    if not f.exists():
-        raise RuntimeError("output/s5/embed/doc_term.npz is missing. Run 'python run.py embed' first.")
-    return sp.load_npz(f).tocsr()[rows].astype(np.float64)
+def token_counts(tokens, vocab):
+    """Article x vocabulary-word counts from token lists (ours: s2_articles tokens, Plan C)."""
+    index = {w: i for i, w in enumerate(vocab)}
+    rows, cols, vals = [], [], []
+    for r, toks in enumerate(tokens):
+        c = Counter(index[w] for w in toks if w in index)
+        rows += [r] * len(c)
+        cols += list(c)
+        vals += list(c.values())
+    return sp.csr_matrix((np.array(vals, dtype=np.float64), (rows, cols)), shape=(len(tokens), len(vocab)))
 
 
 def random_pair_bias(W, F, n_axes, seed):
@@ -183,8 +226,6 @@ def mean_vectors(W, F):
     return np.asarray(F @ W) / n[:, None]
 
 
-def one_hot(groups, names):
-    return (np.asarray(groups)[:, None] == np.asarray(names)[None, :]).astype(np.float64)
 
 
 # ---------------------------------------------------------------------------- method ----
@@ -209,7 +250,7 @@ class Projection:
         if self.essence != "today":
             if groups is None:
                 raise ValueError(f"essence {self.essence} needs the topic groups")
-            self.E = self._topic_essence(Z, Y, np.asarray(groups), E_today, pos, neg)
+            self.E = self._topic_essence(Z, Y, as_group_matrix(groups), E_today, pos, neg)
         self.E[~self.ok] = 0.0
         D = np.hstack([np.ones((len(Z), 1)), Y])
         resid = Z - D @ np.linalg.lstsq(D, Z, rcond=None)[0]
@@ -226,17 +267,20 @@ class Projection:
         K, p = Y.shape[1], Z.shape[1]
         num, W = np.zeros((K, p)), np.zeros(K)
         ss, df = np.zeros((K, p)), np.zeros(K)
-        for g in sorted(set(groups)):
-            sel = groups == g
+        for g in range(groups.shape[1]):          # groups: articles x groups, each article's weight
+            sel = groups[:, g] > 0
+            if not sel.any():
+                continue
+            w = groups[sel, g][:, None]
             Yg, Zg = Y[sel], Z[sel]
-            n1, n0 = Yg.sum(0), (1 - Yg).sum(0)
-            S1, S0 = Yg.T @ Zg, (1 - Yg).T @ Zg
-            ss += (Zg ** 2).sum(0)[None, :] - S1 ** 2 / np.maximum(n1, 1)[:, None] - S0 ** 2 / np.maximum(n0, 1)[:, None]
-            df += sel.sum() - (n1 > 0) - (n0 > 0)
+            n1, n0 = (w * Yg).sum(0), (w * (1 - Yg)).sum(0)    # summed weights (Plan C)
+            S1, S0 = (w * Yg).T @ Zg, (w * (1 - Yg)).T @ Zg
+            ss += (w * Zg ** 2).sum(0)[None, :] - S1 ** 2 / np.maximum(n1, 1e-12)[:, None] - S0 ** 2 / np.maximum(n0, 1e-12)[:, None]
+            df += w.sum() - (n1 > 0) - (n0 > 0)
             use = (n1 >= self.min_side) & (n0 >= self.min_side)
             if not use.any():
                 continue
-            d = S1 / np.maximum(n1, 1)[:, None] - S0 / np.maximum(n0, 1)[:, None]
+            d = S1 / np.maximum(n1, 1e-12)[:, None] - S0 / np.maximum(n0, 1e-12)[:, None]
             w = np.where(use, n1 * n0 / np.maximum(n1 + n0, 1), 0.0)
             num += w[:, None] * d
             W += w
@@ -394,14 +438,17 @@ def designs_available(C, O, s):
 
 
 # -------------------------------------------------------------------------- describe ----
-def cohens_d(X, Y):
+def cohens_d(X, Y, w=None):
     """Standardized mean difference for every frame (columns of Y) and feature (columns of X):
-    array (frames, features). Pooled standard deviation; 0 where a side is empty or flat."""
+    array (frames, features). Pooled standard deviation; 0 where a side is empty or flat.
+    w: optional article weights (counted as frequencies; the half weights of Plan C)."""
     Y = Y.astype(np.float64)
-    n1 = Y.sum(0)[:, None]
-    n0 = (1 - Y).sum(0)[:, None]
-    s1, s0 = Y.T @ X, (1 - Y).T @ X
-    q1, q0 = Y.T @ (X * X), (1 - Y).T @ (X * X)
+    Yw = Y if w is None else Y * np.asarray(w, dtype=np.float64)[:, None]
+    Nw = (1 - Y) if w is None else (1 - Y) * np.asarray(w, dtype=np.float64)[:, None]
+    n1 = Yw.sum(0)[:, None]
+    n0 = Nw.sum(0)[:, None]
+    s1, s0 = Yw.T @ X, Nw.T @ X
+    q1, q0 = Yw.T @ (X * X), Nw.T @ (X * X)
     with np.errstate(divide="ignore", invalid="ignore"):
         m1, m0 = s1 / n1, s0 / n0
         v1 = (q1 - n1 * m1 ** 2) / (n1 - 1)
@@ -417,14 +464,18 @@ def within_topic_d(X, Y, groups, min_side):
     num = np.zeros((Y.shape[1], X.shape[1]))
     den = np.zeros((Y.shape[1], 1))
     used = np.zeros(Y.shape[1], dtype=int)
-    for g in sorted(set(groups)):
-        m = groups == g
+    groups = as_group_matrix(groups)
+    for g in range(groups.shape[1]):             # articles x groups weights (Plan C)
+        m = groups[:, g] > 0
+        if not m.any():
+            continue
+        wg = groups[m, g]
         Yg = Y[m]
-        n1, n0 = Yg.sum(0), (1 - Yg).sum(0)
+        n1, n0 = (wg[:, None] * Yg).sum(0), (wg[:, None] * (1 - Yg)).sum(0)
         ok = (n1 >= min_side) & (n0 >= min_side)
         if not ok.any():
             continue
-        dg = cohens_d(X[m], Yg)
+        dg = cohens_d(X[m], Yg, wg)
         w = np.where(ok, n1 * n0 / np.maximum(n1 + n0, 1), 0.0)[:, None]
         num += w * dg
         den += w
@@ -530,7 +581,6 @@ def settings(cfg):
          "learning_curve": bool(f.get("learning_curve", True)),
          "curve_fractions": [float(x) for x in f.get("curve_fractions", [0.25, 0.5, 0.75, 1.0])],
          "curve_resamples": int(f.get("curve_resamples", 10)),
-         "ours_labels": f.get("ours_labels") or "",
          "dataset_file": f.get("dataset_file") or lab.get("dataset_file",
                                                           "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"),
          "seed": int(f.get("seed", 42)),
@@ -625,6 +675,8 @@ def run_frames(cfg, W=None):
     C = load_cook(cfg, s)
     frames, axes = C["frames"], C["axes"]
     O = load_ours(cfg, s, frames)
+    gnames = sorted({n for w in C["groups"] + O["groups"] for n in w})
+    C["groups"], O["groups"] = group_matrix(C["groups"], gnames), group_matrix(O["groups"], gnames)
     out = cfg.step_dir("frames")
     (out / "models").mkdir(exist_ok=True)
     feat = (lambda D: D["B"]) if s["features"] == "bias" else (lambda D: np.hstack([D["B"], D["I"]]))
@@ -638,14 +690,17 @@ def run_frames(cfg, W=None):
              (C["split"] == "test").sum(), len(O["Y"]), len(frames), Xc.shape[1], s["features"], s["threshold"],
              s["essence"], ", ".join(f"{d} ({len(cols[d])} features)" for d in designs))
 
-    vocab = (cfg.step_dir("embed") / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
-    Fc, Fo = cook_counts(cfg, C["docs"], vocab), ours_counts(cfg, O["rows"])
+    from steps.s5_microframe import load_words
+    words = load_words()
+    vocab = words["vocabulary"]
+    if words["axis_ids"] != list(axes["axis_id"]):
+        raise RuntimeError("s5_word_scores' axes differ from Cook's axes.csv; rerun 'python run.py cook'")
+    Fc, Fo = cook_counts(cfg, C["docs"], vocab), token_counts(O["tokens"], vocab)
     if W is None:
         from steps.s5_microframe import load_vectors
         W = load_vectors(cfg, vocab)
     W = np.asarray(W, dtype=np.float64)
-    gnames = sorted(set(C["groups"]) | set(O["groups"]))
-    feature_sets = {"topic_only": (one_hot(C["groups"], gnames), one_hot(O["groups"], gnames)),
+    feature_sets = {"topic_only": (C["groups"], O["groups"]),   # the same weights as the essence
                     "mean_vector": (mean_vectors(W, Fc), mean_vectors(W, Fo))}
     s_today = dict(s, essence="today")       # topic-only features have no within-topic difference
 
@@ -799,9 +854,7 @@ def run_frames(cfg, W=None):
         .to_csv(out / "frame_profiles.csv", index=False, encoding="utf-8-sig")
 
     # ---- words behind each frame's strongest bias axes, and the hand check (Cook, as in S6 (frames))
-    Sw = np.load(cfg.step_dir("score") / "word_scores.npy").astype(np.float64)
-    if Sw.shape[0] != len(vocab):
-        raise RuntimeError("S5 (score)'s word scores don't match the vocabulary; rerun 'python run.py score'.")
+    Sw = np.asarray(words["word_scores"], dtype=np.float64)
     db = desc["bias"]
     words, check = [], []
     for k, f in enumerate(frames):

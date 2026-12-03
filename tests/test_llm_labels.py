@@ -21,6 +21,20 @@ FRAMES = ["Economic", "Political", "Morality"]
 rng = np.random.default_rng(1)
 
 
+
+def use_models(conf, voters, extra=()):
+    """S4 votes with S3's two models (cap.models, D-024): the first two voters go there (their
+    S4-only settings in llm_labels.model_options), the rest into llm_labels.extra_models (vote:
+    true); `extra` adds models outside the vote. conf: a config or a plain dict."""
+    voters = [dict(v) for v in voters]
+    lab = conf.setdefault("llm_labels", {})
+    lab.pop("models", None)
+    conf["cap"] = {"models": [{"key": f"k{i}", "model": v.pop("model"), "backend": "lmstudio"}
+                              for i, v in enumerate(voters[:2])]}
+    lab["model_options"] = {f"k{i}": v for i, v in enumerate(voters[:2]) if v}
+    lab["extra_models"] = [dict(v, vote=True) for v in voters[2:]] + [dict(e) for e in extra]
+    return conf
+
 def test_definitions_and_prompt():
     d = load_definitions(DEFS)
     assert len(d) == 14 and (d["definition_zh"] != "").all()
@@ -72,13 +86,24 @@ def test_share_cutoffs_match_the_coders_share():
     assert f1(np.array([[1, 0]]), np.array([[1, 1]])) == pytest.approx(2 / 3)
 
 
-def test_settings_fall_back_to_the_topics_section():
-    s = settings({"topics": {"model": "q"}, "llm_labels": {"chars": 900}})
-    assert s["models"] == [{"model": "q", "think": False, "note": "", "vote": True, "send_reasoning": True, "concurrency": 3,
-                            "source": "q|think_off"}]
+def test_settings_take_the_voting_models_from_cap():   # D-021, D-024
+    s = settings(use_models({"topics": {"model": "q"}, "llm_labels": {"chars": 900}},
+                            [{"model": "q"}, {"model": "g", "think": True}]))
+    assert [(m["key"], m["source"], m["vote"], m["api"], m["concurrency"]) for m in s["models"]] == \
+        [("k0", "q|think_off", True, "native", 3), ("k1", "g|think_on", True, "native", 3)]
     assert s["chars"] == 900
-    with pytest.raises(ValueError):
-        settings({"llm_labels": {"models": [{"model": "a"}, {"model": "a", "think": False}]}})
+    with pytest.raises(ValueError):                 # the old list is refused, with a pointer
+        settings({"llm_labels": {"models": [{"model": "a"}]}})
+    with pytest.raises(ValueError):                 # S3 must declare exactly two models
+        settings({"cap": {"models": [{"key": "a", "model": "a"}]}})
+    with pytest.raises(ValueError):                 # the same model twice with the same settings
+        settings(use_models({}, [{"model": "a"}, {"model": "b"}], extra=[{"model": "a"}]))
+    vllm = settings({"cap": {"models": [{"key": "gptoss", "model": "openai/gpt-oss-20b", "reasoning": "low",
+                                         "base_url": "http://x:8011/v1"},
+                                        {"key": "gemma", "model": "g", "reasoning": "none"}]},
+                     "llm_labels": {"model_options": {"gptoss": {"think": True}}}})["models"]
+    assert vllm[0]["api"] == "openai" and vllm[0]["reasoning_effort"] == "low" and vllm[0]["think"] is True
+    assert vllm[0]["base_url"] == "http://x:8011/v1" and "reasoning_effort" not in vllm[1]
 
 
 @pytest.fixture
@@ -91,8 +116,8 @@ def cfg(tmp_path, monkeypatch):
             "llm_labels": {"backend": "fake", "definitions_file": str(tmp_path / "defs.tsv"),
                            "dataset_file": str(tmp_path / "dataset.csv"), "sample_size": 30,
                            "concurrency": 2, "check_per_frame": 2,
-                           "vote": "majority",
-                           "models": [{"model": "m1", "think": True}, {"model": "m2"}, {"model": "shy3"}]}}
+                           "vote": "majority"}}
+    use_models(conf, [{"model": "m1", "think": True}, {"model": "m2"}, {"model": "shy3"}])
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(conf), encoding="utf-8")
     c = load_config(tmp_path / "config.yaml")
     nc = 40
@@ -118,10 +143,15 @@ def cfg(tmp_path, monkeypatch):
     oid = [f"o{i}" for i in range(no)]
     outlets = ["a", "b", "c"] * 20
     Yo = (rng.random((no, 3)) < 0.4).astype(int)
-    pd.DataFrame({"doc_id": oid, "outlet": outlets}).to_csv(c.step_dir("score") / "docs.csv", index=False)
-    write_jsonl_gz(c.step_dir("clean") / "articles.jsonl.gz",
-                   [{"doc_id": d, "outlet": o, "title": " ".join(f for f, y in zip(FRAMES, row) if y) or "none",
-                     "text": "內文"} for d, o, row in zip(oid, outlets, Yo)])
+    # our articles come from the S2 deliverable (Plan C), read from NBD_DATA
+    monkeypatch.setenv("NBD_DATA", str(tmp_path / "output"))
+    from common.io import write_jsonl
+    from common.paths import data_path
+    s2 = data_path("s2", "articles", 2)
+    s2.parent.mkdir(parents=True, exist_ok=True)
+    write_jsonl(s2, [{"article_id": f"{o}_{d}", "url": d, "outlet": o, "month": "2026-01",
+                      "title": " ".join(f for f, y in zip(FRAMES, row) if y) or "none", "text": "內文"}
+                     for d, o, row in zip(oid, outlets, Yo)])
     pd.DataFrame({"set": ["cook"] * nc + ["ours"] * no, "doc_id": ids + oid,
                   "topic": "t", "group": "economy"}).to_csv(c.step_dir("topics") / "topics.csv", index=False)
     return c
@@ -162,7 +192,7 @@ def test_step_end_to_end(cfg):
 def test_note_is_its_own_source_outside_the_vote(cfg):
     cfg["llm_labels"]["sets"] = ["cook"]
     cfg["llm_labels"]["notes"] = {"topic_note": "框架不是主題。"}
-    cfg["llm_labels"]["models"] = [{"model": "m1"}, {"model": "m2"}, {"model": "m2", "note": "topic_note", "vote": False}]
+    use_models(cfg, [{"model": "m1"}, {"model": "m2"}], extra=[{"model": "m2", "note": "topic_note"}])
     seen = []
 
     class Spy(FakeModel):
@@ -178,11 +208,12 @@ def test_note_is_its_own_source_outside_the_vote(cfg):
     assert (pd.read_csv(out / "vote_cook.csv")["n_models"] == 2).all()
     assert "m2|think_off|topic_note" in set(pd.read_csv(out / "benchmark.csv")["source"])
     with pytest.raises(ValueError):
-        settings({"llm_labels": {"models": [{"model": "a", "note": "missing"}]}})
+        settings(use_models({}, [{"model": "a", "note": "missing"}, {"model": "b"}]))
 
 
 def test_mean_vote_with_share_cutoffs(cfg):
-    cfg["llm_labels"].update(vote="mean", cutoff="share", models=[{"model": "m2"}, {"model": "shy3"}])
+    cfg["llm_labels"].update(vote="mean", cutoff="share")
+    use_models(cfg, [{"model": "m2"}, {"model": "shy3"}])
     fakes = {"m2|think_off": FakeModel("m2"), "shy3|think_off": FakeModel("shy3")}
     info = run_llm_labels(cfg, clients=fakes)
     out = cfg.step_dir("llm_labels")
@@ -198,11 +229,12 @@ def test_mean_vote_with_share_cutoffs(cfg):
     run_llm_labels(cfg, clients=fakes)
     v = pd.read_csv(out / "vote_ours.csv")
     assert set(v["Economic"].dropna()) <= {0, 1} and (v["n_models"] == 2).all()
-    cfg["llm_labels"]["models"] = [{"model": "m2"}]
+    use_models(cfg, [{"model": "m1"}, {"model": "shy3"}])
     with pytest.raises(RuntimeError):
-        run_llm_labels(cfg, clients={"m2|think_off": FakeModel("m2")})
+        run_llm_labels(cfg, clients={"m1|think_off": FakeModel("m1"), "shy3|think_off": FakeModel("shy3")})
     # one fixed cut-off: mean >= 1.5 with two models is a total of 3
-    cfg["llm_labels"].update(sets=["cook"], cutoff="fixed", mean_at=1.5, models=[{"model": "m2"}, {"model": "shy3"}])
+    cfg["llm_labels"].update(sets=["cook"], cutoff="fixed", mean_at=1.5)
+    use_models(cfg, [{"model": "m2"}, {"model": "shy3"}])
     info = run_llm_labels(cfg, clients=fakes)
     assert set(info["cutoffs"].values()) == {3} and info["vote"] == "vote (mean >= 1.5)"
 
@@ -224,16 +256,17 @@ def test_sample_by_month_prefers_labelled_and_grows():
 
 def test_per_month_all_and_reasoning_effort_pass_through():
     # D-021: "all" means every article S5 scored; a number keeps the monthly sample
-    assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": "all"}})["per_month"] == "all"
-    assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": 500}})["per_month"] == 500
-    s = settings({"llm_labels": {"models": [{"model": "openai/gpt-oss-20b", "think": True,
-                                             "reasoning_effort": "low"}]}})
+    two = {"cap": {"models": [{"key": "a", "model": "a"}, {"key": "b", "model": "b"}]}}
+    assert settings({**two, "llm_labels": {"per_month": "all"}})["per_month"] == "all"
+    assert settings({**two, "llm_labels": {"per_month": 500}})["per_month"] == 500
+    s = settings(use_models({}, [{"model": "openai/gpt-oss-20b", "think": True, "reasoning_effort": "low"},
+                                 {"model": "g"}]))
     assert s["models"][0]["reasoning_effort"] == "low"
 
 
 def test_offline_model_uses_cache_only():
     from steps.s4_frames.llm_labels import CacheOnly, make_client
-    s = settings({"topics": {"model": "q"}, "llm_labels": {"models": [{"model": "a", "offline": True}]}})
+    s = settings(use_models({"topics": {"model": "q"}}, [{"model": "a", "offline": True}, {"model": "b"}]))
     c = make_client(s, s["models"][0])
     assert isinstance(c, CacheOnly)
     with pytest.raises(RuntimeError):
@@ -255,3 +288,11 @@ def test_deliver_top3_by_strength_and_all():   # D-022
     assert rows[0]["frames"] == ["Political", "Morality", "Economic"]          # ties: FRAME_KEYS order
     assert rows[0]["frames_all"] == ["Political", "Morality", "Economic", "Public_opinion"]
     assert rows[0]["votes"] is None and rows[0]["agreement"] is None
+
+
+def test_deliver_model_keys_from_config():   # Plan C
+    from steps.s4_frames.deliver import voting_models
+    cfg = {"cap": {"models": [{"key": "qwen", "model": "qwen/qwen3.5-9b"}, {"key": "gemma", "model": "google/gemma-4-e4b"}]}}
+    assert voting_models(cfg) == {"qwen/qwen3.5-9b": "qwen", "google/gemma-4-e4b": "gemma"}
+    with pytest.raises(ValueError):
+        voting_models({"cap": {"models": [{"model": "a"}, {"key": "b", "model": "b"}]}})

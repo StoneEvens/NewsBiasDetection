@@ -48,8 +48,8 @@ def test_s2_dup_group_across_splits():
 
 
 def test_s4_frame_codes():
-    rows = [{"article_id": "a", "frames": [1, 16], "frames_all": [1, 16], "votes": {}, "agreement": 1.0},
-            {"article_id": "b", "frames": [1, 2, 3, 4], "frames_all": [1, 2, 3, 4], "votes": {}, "agreement": 0.5}]
+    rows = [{"article_id": "a", "frames": [1, 16], "frames_all": [1, 16], "votes": None, "agreement": 1.0},
+            {"article_id": "b", "frames": [1, 2, 3, 4], "frames_all": [1, 2, 3, 4], "votes": None, "agreement": 0.5}]
     errs = validate("s4_frames_llm", rows)
     assert len(errs) == 3            # 16 in frames and frames_all; 4 frames in frames (frames_all has no limit)
 
@@ -72,7 +72,9 @@ def test_gold_needs_two_annotators():
 def test_bool_is_not_int():
     rows = [{"article_id": "a", "cap_code_gpt": True, "cap_code_gemma": 1, "cap_code": 1,
              "cap_label": "x", "agree": True, "in_scope": False, "analysis_value": None}]
-    assert any("cap_code_gpt" in e for e in validate("s3_topics", rows))
+    assert any("cap_code_" in e for e in validate("s3_topics", rows))
+    rows[0]["cap_code"] = True
+    assert any("cap_code" in e for e in validate("s3_topics", rows))
 
 
 def test_against_s2():
@@ -107,3 +109,14 @@ def test_steps_only_use_public_api():
             if other != me:
                 bad.append(f"{py.relative_to(ROOT)} -> steps.{other}.{sub}")
     assert not bad, "跨步驟 import 內部模組：\n" + "\n".join(bad)
+
+
+def test_s4_votes_two_model_keys():   # Plan C: keys from the config, the same in every row
+    from common.frames import FRAME_NAMES
+    v = {f: 0 for f in FRAME_NAMES}
+    row = {"article_id": "a", "frames": [], "frames_all": [], "agreement": None,
+           "votes": {"qwen": dict(v), "gemma": dict(v)}}
+    assert validate("s4_frames_llm", [row]) == []
+    assert validate("s4_frames_llm", [dict(row, votes={"qwen": dict(v)})])
+    assert validate("s4_frames_llm", [row, dict(row, article_id="b", votes={"gpt": dict(v), "gemma": dict(v)})])
+    assert validate("s4_frames_llm", [dict(row, votes={"qwen": dict(v, Economic=4), "gemma": dict(v)})])

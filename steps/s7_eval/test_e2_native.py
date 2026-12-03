@@ -25,6 +25,14 @@ class NativeE2Test(unittest.TestCase):
         self.assertFalse(validate("s7_metrics", [r.row() for r in rows]))
         return {r.metric: r.value for r in rows}
 
+    def test_model_keys_come_from_the_file(self):   # Plan C: cap_code_<key>, keys from the config
+        rows = [{"cap_code_qwen": a, "cap_code_gemma": b, "agree": a == b} for a, b in [(5, 5), (5, 8), (8, 8)]]
+        with redirect_stdout(StringIO()):
+            result = {r.metric: r.value for r in NODES["E2"](rows)}
+        self.assertEqual(result["consensus_count"], 2)
+        with self.assertRaises(ValueError):
+            NODES["E2"]([{"cap_code_qwen": 5, "agree": True}])
+
     def test_alpha_missing_and_disagreement_ignore_merged_agree(self):
         result = self.calculate([(5, 5), (5, 8), (8, 8), (None, 5)])
         self.assertAlmostEqual(result["alpha"], 4 / 9)

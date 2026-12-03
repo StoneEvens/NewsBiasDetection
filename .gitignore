@@ -58,6 +58,7 @@ desktop.ini
 # Pipeline output (full article text) - NEVER commit
 # ---------------------------------------------------------------------------
 output/
+backup/
 
 # Claude Code personal settings
 .claude/settings.local.json
