@@ -13,7 +13,7 @@
 規格以協作規範第 3 節與 `common/contracts.py` 為準；方法細節見方法定稿第 3 節。
 目前進度看 repo 根目錄的 `STATUS.md`，細節看 `worklog/` 裡步驟代碼為 `s3` 的紀錄。
 
-現行做法（D-019）：CAP 主要議題（`resources/cap/categories.json`，codebook 頁面列出的 20 個主要議題加上另加的 0「無政策議題／其他」），每篇由兩個模型各標一次：
+現行做法（D-020）：CAP 主要議題（`resources/cap/categories.json`，codebook 頁面列出的 20 個主要議題加上另加的 0「無政策議題／其他」），每篇由兩個模型各標一次：
 
 | 欄位 | 內容 |
 |---|---|

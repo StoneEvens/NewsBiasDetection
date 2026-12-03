@@ -1,4 +1,4 @@
-"""S3 交付檔：s3_topics_v<版本>.jsonl（D-019），由 cap.py 的兩個模型的答案組成。
+"""S3 交付檔：s3_topics_v<版本>.jsonl（D-020），由 cap.py 的兩個模型的答案組成。
 
     python -m steps.s3_topics.run deliver
 
