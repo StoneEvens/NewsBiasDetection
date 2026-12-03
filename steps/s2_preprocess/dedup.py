@@ -1,4 +1,4 @@
-"""S2: duplicate and wire-copy groups (dup_group in s2_articles, D-018).
+"""S2: duplicate and wire-copy groups (dup_group in s2_articles, D-019).
 
 Two articles are duplicates when the Jaccard similarity of their character n-gram sets
 (cleaned text, whitespace removed) is at least `threshold` and they were published at most

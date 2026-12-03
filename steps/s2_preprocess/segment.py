@@ -178,7 +178,7 @@ def run_segment(cfg, segmenter=None):
     if not src.exists():
         raise RuntimeError("No cleaned articles yet. Run 'python run.py clean' first.")
     s = cfg.get("segmentation") or {}
-    # D-018: S2's own setting wins (preprocess.include_title); segmentation.include_title stays S4's.
+    # D-019: S2's own setting wins (preprocess.include_title); segmentation.include_title stays S4's.
     include_title = bool((cfg.get("preprocess") or {}).get("include_title", s.get("include_title", True)))
 
     out = cfg.step_dir("segment")

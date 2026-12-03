@@ -1,4 +1,4 @@
-"""S2 (clean) (python run.py clean): line-based cleaning of the article text (D-018).
+"""S2 (clean) (python run.py clean): line-based cleaning of the article text (D-019).
 
 Removes what comes from the outlet's page rather than its reporting: the title repeated as the
 first line, bylines and wire datelines, photo captions, editor credits, hotline and warning

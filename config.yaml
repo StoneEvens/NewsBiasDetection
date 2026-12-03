@@ -9,7 +9,7 @@ fetcher:                   # S1 reads the news collector's database (a tool: too
   dir: "tools/news_collection"     # its code decides which articles are usable
   database: "data/news_collection/news.sqlite"   # opened read-only; a copy of the collector's database (data/ is gitignored)
 
-preprocess:                # S2 deliverable (python -m steps.s2_preprocess.run deliver); rules in D-018
+preprocess:                # S2 deliverable (python -m steps.s2_preprocess.run deliver); rules in D-019
   deliver_version: 2       # s2_articles_v<this>.jsonl; raise it when the content changes
   seed: 42
   exclude_outlets: ["udn"] # UDN's site no longer serves articles from before about 2022-08
@@ -52,7 +52,7 @@ load:
   seed: 42               # fixed random order per month and outlet: a larger per_month keeps these
 
 cleaning:
-  # S2 (lines.py, D-018): a line of at most line_max_chars characters that appears in at least
+  # S2 (lines.py, D-019): a line of at most line_max_chars characters that appears in at least
   # line_min_articles articles of the same outlet is a template line and is removed.
   line_max_chars: 150
   line_min_articles: 10
