@@ -1,5 +1,5 @@
 ---
-id: D-021
+id: D-022
 title: S4 契約：框架用名稱，frames 放強度最高的 3 個、frames_all 放全部；votes、agreement 暫為 null
 status: 已定案
 date: 2026-11-30
@@ -7,14 +7,14 @@ decided_by: 襄茗（S4 負責人）的現行設定為定案版本；士瑋整�
 steps: [s4, s6, s7, s8]
 ---
 
-# D-021 S4 契約：框架用名稱，frames 放強度最高的 3 個、frames_all 放全部；votes、agreement 暫為 null
+# D-022 S4 契約：框架用名稱，frames 放強度最高的 3 個、frames_all 放全部；votes、agreement 暫為 null
 
-取代 D-017 中 S4 的部分（S3 的部分見 D-019）。
+取代 D-017 中 S4 的部分（S3 的部分見 D-020）。
 
 ## 背景
 
 - `common/contracts.py` 的 s4_frames_llm 要求 `frames` 為代碼 1 到 15、每篇最多 3 個，以及 `votes`（dict）、`agreement`（數字）。原型的輸出用框架名稱（D-005），每篇的框架數沒有上限，所以交不出契約格式（D-017）。
-- 兩模型投票（D-020）在 185,252 篇中有 43,073 篇（23.3%）判定超過 3 個框架，最多 12 個。
+- 兩模型投票（D-021）在 185,252 篇中有 43,073 篇（23.3%）判定超過 3 個框架，最多 12 個。
 - 協作規範與 repo 都沒有定義 `votes`、`agreement` 的內容，只規定型別。
 
 ## 選項

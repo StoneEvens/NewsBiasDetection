@@ -208,7 +208,7 @@ def settings(cfg):
         "sample_size": int(get("sample_size", 274)),
         "sample_seed": int(get("sample_seed", 42)),
         "sample_base": int(get("sample_base", 274)),
-        # "all" = every article S5 scored, no sampling (D-020); a number = Plan 1b's monthly sample
+        # "all" = every article S5 scored, no sampling (D-021); a number = Plan 1b's monthly sample
         "per_month": "all" if str(f.get("per_month")).lower() == "all" else
                      (int(f["per_month"]) if f.get("per_month") else None),
         "present_at": int(get("present_at", 2)),
@@ -298,7 +298,7 @@ def gather(cfg, s):
 
 # --------------------------------------------------------------------------- labelling ----
 class CacheOnly:
-    """offline: true (D-020): the model's answers must all come from the cache, so its server
+    """offline: true (D-021): the model's answers must all come from the cache, so its server
     need not run (e.g. another model has the GPUs). Asking it anything is an error."""
 
     def __init__(self, model):
@@ -315,12 +315,12 @@ def make_client(s, m):
     if m.get("offline"):
         return CacheOnly(m["model"])
     t = {k: s[k] for k in ("base_url", "api", "context_length") if s[k] is not None}
-    if m.get("base_url"):                # a model on its own server (D-020)
+    if m.get("base_url"):                # a model on its own server (D-021)
         t["base_url"] = m["base_url"]
     t.update(model=m["model"], think=m["think"], send_reasoning=m["send_reasoning"],
              max_tokens=s["think_max_tokens"] if m["think"] else s["max_tokens"],
              timeout=s["think_timeout"] if m["think"] else s["timeout"])
-    if m.get("reasoning_effort"):        # gpt-oss on vLLM (openai API): D-020
+    if m.get("reasoning_effort"):        # gpt-oss on vLLM (openai API): D-021
         t["reasoning_effort"] = m["reasoning_effort"]
     return T.LMStudio(t, system=SYSTEM, fmt=answer_format([]), response_format=False, section="llm_labels")
 

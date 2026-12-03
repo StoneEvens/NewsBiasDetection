@@ -1,5 +1,5 @@
 ---
-id: D-019
+id: D-020
 title: S3 用兩個模型標 CAP 主要議題，照契約交付 s3_topics；in_scope 全部為 true，analysis_value 暫留空
 status: 已定案
 date: 2026-11-26
@@ -7,7 +7,7 @@ decided_by: 士瑋（S3 負責人）
 steps: [s3, s4, s8]
 ---
 
-# D-019 S3 用兩個模型標 CAP 主要議題，照契約交付 s3_topics；in_scope 全部為 true，analysis_value 暫留空
+# D-020 S3 用兩個模型標 CAP 主要議題，照契約交付 s3_topics；in_scope 全部為 true，analysis_value 暫留空
 
 ## 背景
 

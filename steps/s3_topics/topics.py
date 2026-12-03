@@ -164,7 +164,7 @@ class LMStudio:
         # off when the config says so (models with no thinking switch, e.g. GLM-Z1, which LM Studio
         # warns about on every request), or once the model rejects the setting
         self.send_reasoning = bool(t.get("send_reasoning", True))
-        # openai API only: sent as is when set (gpt-oss on vLLM: low | medium | high; D-020)
+        # openai API only: sent as is when set (gpt-oss on vLLM: low | medium | high; D-021)
         self.reasoning_effort = t.get("reasoning_effort")
         if self.api not in ("native", "openai"):
             raise ValueError(f"{section}.api must be native or openai")

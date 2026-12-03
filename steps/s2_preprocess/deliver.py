@@ -1,4 +1,4 @@
-"""S2 交付檔：把清理與斷詞的結果寫成協作規範的 s2_articles_v<版本>.jsonl（D-018）。
+"""S2 交付檔：把清理與斷詞的結果寫成協作規範的 s2_articles_v<版本>.jsonl（D-019）。
 
     python -m steps.s2_preprocess.run deliver
 

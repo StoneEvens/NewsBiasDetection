@@ -60,7 +60,7 @@ def split_values(rows):
     return [f"split 只能是 train、valid、test，出現 {sorted(bad)}"] if bad else []
 
 
-def split_ratio(rows, target=(0.70, 0.20, 0.10), tol=0.02):   # D-018：依時間切 70/20/10
+def split_ratio(rows, target=(0.70, 0.20, 0.10), tol=0.02):   # D-019：依時間切 70/20/10
     n = len(rows) or 1
     c = Counter(r["split"] for r in rows)
     errs = []
@@ -72,7 +72,7 @@ def split_ratio(rows, target=(0.70, 0.20, 0.10), tol=0.02):   # D-018：依時�
 
 
 def _frame_ok(c):
-    """框架用名稱（common.frames.FRAME_NAMES，D-005、D-021）；舊的代碼 1–15 仍接受。"""
+    """框架用名稱（common.frames.FRAME_NAMES，D-005、D-022）；舊的代碼 1–15 仍接受。"""
     if isinstance(c, str):
         return c in FRAME_NAMES
     return isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= 15
@@ -134,7 +134,7 @@ CONTRACTS: dict[str, Contract] = {
     ),
     "s4_frames_llm": Contract(
         "s4_frames_llm",
-        # D-021：frames = 強度最高的至多 3 個框架（名稱），frames_all = 所有判定使用的框架；
+        # D-022：frames = 強度最高的至多 3 個框架（名稱），frames_all = 所有判定使用的框架；
         # votes、agreement 尚未定義，暫為 null。
         {"article_id": (STR,), "frames": (LIST,), "frames_all": (LIST,), "votes": (DICT, NULL),
          "agreement": (FLOAT, INT, NULL)},

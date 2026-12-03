@@ -2,7 +2,7 @@
 
     python -m steps.s4_frames.run cook
     python -m steps.s4_frames.run llm_labels [--limit N]
-    python -m steps.s4_frames.run deliver           交付檔 s4_frames_llm_v<版本>.jsonl（D-021）"""
+    python -m steps.s4_frames.run deliver           交付檔 s4_frames_llm_v<版本>.jsonl（D-022）"""
 import sys
 
 from common.runner import main
