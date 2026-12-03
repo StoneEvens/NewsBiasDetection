@@ -1,0 +1,28 @@
+{
+ "source": "Comparative Agendas Project (CAP) codebook, major topics only: https://www.comparativeagendas.net/codebook . Code 0 is NOT part of CAP; it is added for news with no policy topic.",
+ "multi_label": false,
+ "instructions": "依據新聞報導的主要政策議題選擇一個類別（CAP 主要議題）。只看最主要的議題，不要因為順帶提到就選。標籤只輸出類別代碼（數字字串），例如 {\"labels\": [\"12\"]}。純娛樂、體育賽事、天氣、名人八卦、生活消費、意外事故等沒有涉及政策或公共議題的新聞，請選 0。",
+ "categories": [
+  {"name": "1",  "definition": "總體經濟 Macroeconomics：利率、通膨、失業、貨幣政策、國家預算與債務、稅制、產業政策、物價管制等整體經濟政策"},
+  {"name": "2",  "definition": "民權 Civil Rights：種族、性別、性傾向、年齡、身心障礙歧視，投票權，言論與宗教自由，隱私權，墮胎權"},
+  {"name": "3",  "definition": "健康 Health：醫療體系與健保、醫療改革、藥品產業、醫療院所、醫療人力、疾病防治與防疫、心理健康、長照、菸酒與藥物濫用、醫學研究"},
+  {"name": "4",  "definition": "農業 Agriculture：農業政策、農產貿易、農業補貼、食品安全、動植物疫病、漁業、農業研究"},
+  {"name": "5",  "definition": "勞動 Labor：就業、職場安全、職業訓練、勞工福利與退休金、工會、基本工資與工時、青年就業、移工"},
+  {"name": "6",  "definition": "教育 Education：高等教育、中小學教育、弱勢學生、技職教育、特殊教育、教育研究"},
+  {"name": "7",  "definition": "環境 Environment：環境政策、飲用水、廢棄物、有害物質、空氣污染與氣候變遷、資源回收、物種與森林保育"},
+  {"name": "8",  "definition": "能源 Energy：能源政策、核能、電力、天然氣與石油、煤、再生能源、節能"},
+  {"name": "9",  "definition": "移民 Immigration：移民、難民、國籍與入籍"},
+  {"name": "10", "definition": "交通 Transportation：交通政策、大眾運輸、公路、航空、鐵路、海運、交通基礎建設"},
+  {"name": "12", "definition": "法律與犯罪 Law and Crime：執法機關、白領犯罪、毒品、法院與司法、監獄、少年犯罪、兒虐、家庭議題、刑法、治安與警政"},
+  {"name": "13", "definition": "社會福利 Social Welfare：社會福利政策、低收入補助、老人與身障者扶助、志願團體、托育"},
+  {"name": "14", "definition": "住宅 Housing：住宅與都市事務、社區與都市發展、鄉村發展、社會住宅、無家者"},
+  {"name": "15", "definition": "國內商業 Domestic Commerce：銀行、證券與期貨、消費金融、保險監理、破產、企業管理、中小企業、智慧財產、災害救助、觀光、消費者保護、運動產業規範"},
+  {"name": "16", "definition": "國防 Defense：國防政策、軍事同盟、情報、戰備、核武、軍事援助、軍人、軍購、軍事設施、民防與國土安全、海外軍事行動"},
+  {"name": "17", "definition": "科技 Technology：科學、科技與通訊政策、太空、技術移轉、電信、廣電與出版媒體、氣象預報、電腦與網路"},
+  {"name": "18", "definition": "對外貿易 Foreign Trade：貿易政策、貿易協定、出口、外國投資、競爭力、關稅與進口、匯率"},
+  {"name": "19", "definition": "國際事務 International Affairs：外援、國際資源、開發中國家、國際金融、歐洲與歐盟、特定國家的外交關係、人權、國際組織、恐怖主義、外交官"},
+  {"name": "20", "definition": "政府運作 Government Operations：政府運作、府際關係、官僚體系、郵政、公務員、人事任命、貨幣發行、政府採購、公有財產、稅務行政、政治醜聞與彈劾、行政立法關係、選舉與競選、人口普查、首都事務、國定假日"},
+  {"name": "21", "definition": "公有土地 Public Lands：公有土地與水資源管理、國家公園、原住民族事務、公有林地（含森林火災）、水資源、屬地"},
+  {"name": "0",  "definition": "無政策議題／其他（非 CAP 類別，另加）：娛樂、體育賽事、天氣、名人八卦、生活消費、一般意外事故等沒有政策或公共議題的新聞"}
+ ]
+}
