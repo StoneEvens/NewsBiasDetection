@@ -220,3 +220,35 @@ def test_sample_by_month_prefers_labelled_and_grows():
     s6 = sample_by_month(docs, 6, 42, prefer)
     assert set(s4["doc_id"]) <= set(s6["doc_id"])                 # nested: growing keeps the rest
     assert len(sample_by_month(docs, 50, 42)) == 40               # never more than a month has
+
+
+def test_per_month_all_and_reasoning_effort_pass_through():
+    # D-021: "all" means every article S5 scored; a number keeps the monthly sample
+    assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": "all"}})["per_month"] == "all"
+    assert settings({"topics": {"model": "q"}, "llm_labels": {"per_month": 500}})["per_month"] == 500
+    s = settings({"llm_labels": {"models": [{"model": "openai/gpt-oss-20b", "think": True,
+                                             "reasoning_effort": "low"}]}})
+    assert s["models"][0]["reasoning_effort"] == "low"
+
+
+def test_offline_model_uses_cache_only():
+    from steps.s4_frames.llm_labels import CacheOnly, make_client
+    s = settings({"topics": {"model": "q"}, "llm_labels": {"models": [{"model": "a", "offline": True}]}})
+    c = make_client(s, s["models"][0])
+    assert isinstance(c, CacheOnly)
+    with pytest.raises(RuntimeError):
+        c("prompt", [])
+
+
+def test_deliver_top3_by_strength_and_all():   # D-022
+    from common.frames import FRAME_NAMES
+    from steps.s4_frames.deliver import build_rows
+    row = {"doc_id": "u1", **{f: 0.0 for f in FRAME_NAMES}, **{f"mean_{f}": 0.0 for f in FRAME_NAMES}}
+    for f, m in [("Economic", 2.0), ("Political", 3.0), ("Morality", 2.5), ("Public_opinion", 2.0)]:
+        row[f], row[f"mean_{f}"] = 1.0, m
+    gap = {**row, "doc_id": "u2", "Economic": np.nan}
+    rows, no_vote = build_rows(pd.DataFrame([row, gap]), {"u1": "ltn_a", "u2": "ltn_b"})
+    assert no_vote == 1 and len(rows) == 1
+    assert rows[0]["frames"] == ["Political", "Morality", "Economic"]          # ties: FRAME_KEYS order
+    assert rows[0]["frames_all"] == ["Political", "Morality", "Economic", "Public_opinion"]
+    assert rows[0]["votes"] is None and rows[0]["agreement"] is None
