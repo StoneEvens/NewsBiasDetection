@@ -43,7 +43,8 @@ decisions: [D-021_s4-gptoss-all-articles.md, D-022_s4-contract-frames.md, D-017_
   - `vote_ours.csv` 185,257 列，兩個模型都有答案的 185,252 篇（gpt-oss 缺 4、gemma 缺 1；缺答的文章投票為空）。每篇平均 2.46 個框架，7.1% 沒有框架。框架比例：Quality_of_life 32%、Economic 29%、Policy_prescription 29%、Capacity_and_resources 28%、Public_opinion 23%、Health_and_safety 20%、Crime_and_punishment 18%、Legality 13%、External_regulation 13%、Political 11%、Morality 10%、Security_and_defense 9%、Fairness 8%、Cultural_identity 3%。
   - gemma 的速度比 S3（每秒 3.4 篇）慢，因為 S4 的 prompt 含 14 個框架的中英文定義，且每篇要輸出 14 個強度；兩張 GPU 都在 99% 到 100%。
 - 2026-11-30 交付 `output/s4/s4_frames_llm_v1.jsonl`（D-022）：185,252 篇（5 篇任一模型沒有答案，未放入）。`frames` 為平均強度最高的至多 3 個框架（名稱）：3 個 80,339 篇、2 個 51,749 篇、1 個 39,979 篇、0 個 13,185 篇；`frames_all` 為全部判定使用的框架，其中 43,073 篇超過 3 個。各框架篇數（`frames_all`）：Quality_of_life 59,333、Economic 53,867、Policy_prescription 53,492、Capacity_and_resources 51,742、Public_opinion 43,195、Health_and_safety 36,805、Crime_and_punishment 32,455、Legality 24,603、External_regulation 23,734、Political 19,630、Morality 19,213、Security_and_defense 17,329、Fairness 15,139、Cultural_identity 5,882。`votes`、`agreement` 為 null（沒有定義）。`python -m common.check s4_frames_llm output/s4/s4_frames_llm_v1.jsonl` 全部通過。
-- 測試：`python -m pytest -q` 188 passed。
+- 2026-12-01 交付 `output/s4/s4_frames_llm_v2.jsonl`：同 v1 的 185,252 篇與 `frames`、`frames_all`，另把 `votes` 填入兩個模型對 14 個框架的強度（`{"gpt": {...}, "gemma": {...}}`，取自 `labels_ours.csv`），`agreement` 仍為 null（計算方式待定）。`python -m common.check s4_frames_llm output/s4/s4_frames_llm_v2.jsonl` 全部通過。S6 現在讀 `vote_ours.csv` 的 14 個框架 0/1（等同 `frames_all`），沒有讀 `votes`、`agreement`；之後改讀交付檔時要用 `frames_all`，否則 23% 的文章會少標籤。
+- 測試：`python -m pytest -q` 191 passed。
 - 契約檢查：未跑。S4 的輸出仍是原型格式（`vote_*.csv`，框架用名稱），s4_frames_llm 契約待 D-017。
 
 ## 決定與理由
@@ -70,6 +71,8 @@ decisions: [D-021_s4-gptoss-all-articles.md, D-022_s4-contract-frames.md, D-017_
 - 下一步：S6（棨翔）可用 `vote_ours.csv` 的全部文章（兩模型投票）。缺答的 5 篇要重跑時，gpt-oss 的 4 篇需要開 gpt-oss 伺服器並拿掉 `offline`。
 - 交給誰／等誰：
   - 襄茗（S4 負責人）：確認 D-021；`config.yaml` 的 `llm_labels.models` 與 `per_month` 預設值是否改；`STATUS.md` 的 s4 列由她更新（`s4_frames_llm_v1` 已交付，185,252 篇）。
+  - 棨翔（S6）：改讀 `s4_frames_llm` 時用 `frames_all`（等同現在的 `vote_ours.csv`）。
+  - 全組：`votes` 用完整強度、`agreement` 的算法待確認（D-022）。
   - 彥勳：S4 契約已依 D-022 修改 `common/contracts.py`（框架名稱、`frames_all`、`votes`、`agreement` 可為 null），協作規範第 3 節待寫回；`votes`、`agreement` 的定義待定。
   - 棨翔：`tools/cook_collection/` 需要 `opencc-python-reimplemented`，可考慮寫進 `requirements.txt`。
 - 需要誰先交什麼：無。

@@ -230,3 +230,4 @@ llm_labels:
                            # articles first, so raising it only adds labels (null = sample_size above)
   sample_seed: 42
   check_per_frame: 10      # our articles per frame in check_sample.csv
+  deliver_version: 2       # s4_frames_llm_v<this>.jsonl (python -m steps.s4_frames.run deliver, D-022); raise it when the content changes

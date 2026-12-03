@@ -30,3 +30,4 @@
 | D-020 | S3 用兩個模型標 CAP 主要議題，照契約交付 s3_topics；in_scope 全為 true，analysis_value 留空 | 已定案 |
 | D-021 | S4 框架標注改用 S3 的兩個模型投票，標注全部文章 | 提議 |
 | D-022 | S4 契約：框架用名稱，frames 放強度最高的 3 個、frames_all 放全部；votes、agreement 暫為 null | 已定案 |
+| D-023 | S5 交付檔的資料結構：語意軸定義 CSV，文章分數為 NumPy 矩陣加索引檔 | 提議 |
