@@ -20,7 +20,7 @@ html/
 data/
 exports/
 reports/
-
+output/
 # Logs from long runs on the server (e.g. nohup / tmux output)
 *.log
 nohup.out
