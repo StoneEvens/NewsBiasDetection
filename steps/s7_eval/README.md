@@ -36,6 +36,16 @@ python -m common.check s7_metrics output/<dataset>/s7/s7_e2_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_e2_native steps.s7_eval.test_e4_native -v
 ```
 
+## E3 雙模型框架標註一致性
+
+```powershell
+python -m steps.s7_eval.run E3 --input path/to/s4_frames_llm_v2.jsonl --output-dir output/s7
+```
+
+E3 讀取 `votes` 的兩份獨立框架強度。依 S4 的 `present_at: 2`，每模型每框架的 0、1 視為未出現，2、3 視為出現。每個框架各算一個 nominal Krippendorff’s α，整體 α 合併所有「文章 × 框架」的二元配對後計算。沒有變異時 α 為 `null`。缺完整雙模型強度的文章另計篇數。
+
+沒有 S4 交付 JSONL 時，可以用同批的 `s4/llm_labels/labels_ours.csv`，E3 依 `doc_id` 與模型對齊。省略 `--input` 時讀目前資料集的最新 S4 交付檔。輸出為 `s7_e3_result_vN.json`、`s7_e3_metrics_vN.jsonl`、`runs/<時間>_E3.csv` 及同名說明檔。人工效度另與人工標籤比對。
+
 ## E4 已接線：S5 矩陣可用性與軸間冗餘
 
 在 repo 根目錄執行：

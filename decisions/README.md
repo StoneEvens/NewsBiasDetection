@@ -36,3 +36,4 @@
 | D-026 | S5 交付檔加上詞層級的 s5_vocabulary 與 s5_word_scores | 已定案 |
 | D-027 | 本機原型樣本的驗證跑法：隨機切分、config.prototype.yaml | 已定案 |
 | D-028 | Cook et al. 的資料改為自己的資料集（--dataset cook），cut-off 由工具擬合 | 已定案 |
+| D-029 | E3 雙模型框架標註一致性的整體與逐框架 α | 提議 |

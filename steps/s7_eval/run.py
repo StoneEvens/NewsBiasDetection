@@ -2,19 +2,21 @@
 
     python -m steps.s7_eval.run E1
     python -m steps.s7_eval.run E2
+    python -m steps.s7_eval.run E3 --input frames.jsonl --output-dir output/s7
     python -m steps.s7_eval.run E4
     python -m steps.s7_eval.run E6c --input topic_control.json
 
-目前接好 E1、E2、E4、E6c，其他節點尚未接線。
+目前接好 E1、E2、E3、E4、E6c，其他節點尚未接線。
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
-from steps.s7_eval import NODES, write_metrics
+from steps.s7_eval import NODES, _write_metrics, write_metrics
 
 
 def _e1():
@@ -27,7 +29,13 @@ def _e2():
     return (load_topics(),)
 
 
-INPUTS = {"E1": _e1, "E2": _e2}
+def _e3_source():
+    from common.paths import data_path, latest_version
+    version = latest_version("s4", "frames_llm")
+    return data_path("s4", "frames_llm", version)
+
+
+INPUTS = {"E1": _e1, "E2": _e2, "E3": _e3_source}
 
 
 def _e4():
@@ -118,6 +126,40 @@ def _write_e2_delivery(metrics, source_path):
     print(f"已寫入與 evaluation_v2 同欄位的結果 {raw}")
 
 
+def _write_e3_delivery(metrics, result, source_path, output_dir):
+    from common.contracts import validate
+    from common.io import write_jsonl, write_sidecar
+    from common.paths import data_path
+    from steps.s7_eval.e4_io import source_hashes
+
+    rows = [metric.row() for metric in metrics]
+    errors = validate("s7_metrics", rows)
+    if errors:
+        raise ValueError("; ".join(errors))
+    default_path = data_path("s7", "e3_metrics", 1)
+    output_dir = output_dir if output_dir is not None else default_path.parent
+    output_dir.mkdir(parents=True, exist_ok=True)
+    versions = (re.fullmatch(r"s7_e3_(?:metrics|result)_v(\d+)", path.stem)
+                for path in output_dir.iterdir())
+    version = 1 + max((int(match[1]) for match in versions if match), default=0)
+    typed = output_dir / data_path("s7", "e3_metrics", version).name
+    raw = output_dir / data_path("s7", "e3_result", version, "json").name
+    params = {"input": str(source_path.resolve()), "source_sha256": source_hashes([source_path]),
+              "models": result["models"], "present_at": result["present_at"],
+              "overall_unit": "article × frame", "paired_articles": result["paired_articles"],
+              "excluded_articles": result["excluded_articles"]}
+    payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    with raw.open("x", encoding="utf-8") as destination:
+        destination.write(payload)
+    write_jsonl(typed, rows)
+    csv_path = _write_metrics(metrics, "E3", output_dir)
+    for path in (typed, raw, csv_path):
+        write_sidecar(path, params=params, n_rows=result["total_articles"] if path == raw else len(rows),
+                      checks=["s7_metrics 契約通過"],
+                      known_issues=["本次衡量雙模型標註信度。人工效度另行驗證。"])
+        print(f"已寫入 {path}")
+
+
 def _write_e4_delivery(metrics, inputs, csv_path, result):
     from common.contracts import validate
     from common.io import write_jsonl, write_sidecar
@@ -160,13 +202,16 @@ def _write_e4_delivery(metrics, inputs, csv_path, result):
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("node", choices=sorted(NODES))
-    p.add_argument("--input", type=Path, help="E2：JSONL；E6c：已對齊模型輸出 JSON")
+    p.add_argument("--input", type=Path, help="E2：JSONL；E3：S4 JSONL 或原始強度 CSV；E6c：模型輸出 JSON")
+    p.add_argument("--output-dir", type=Path, help="E3：直接指定 S7 輸出資料夾")
     p.add_argument("--min-per-class", type=int, help="Topic Control：覆寫每 Topic×Frame 正負例最低數量，預設 5")
     p.add_argument("--score-dir", type=Path, help="E4：S5 分數資料夾，預設 <NBD_DATA>/s5/score")
     p.add_argument("--expected-docs", type=Path, help="E4：應計分文章 CSV，含 doc_id 或 article_id")
     a = p.parse_args(argv)
-    if a.input is not None and a.node not in ("E2", "E6c"):
-        p.error("--input 僅供 E2／E6c 使用")
+    if a.input is not None and a.node not in ("E2", "E3", "E6c"):
+        p.error("--input 僅供 E2／E3／E6c 使用")
+    if a.output_dir is not None and a.node != "E3":
+        p.error("--output-dir 僅供 E3 使用")
     if a.min_per_class is not None and a.node != "E6c":
         p.error("--min-per-class 僅供 E6c 使用")
     if a.node != "E4" and (a.score_dir is not None or a.expected_docs is not None):
@@ -175,6 +220,18 @@ def main(argv=None) -> int:
         print(f"{a.node} 的輸入還沒接好，見 steps/s7_eval/run.py 的 INPUTS")
         return 2
     try:
+        if a.node == "E3":
+            from steps.s7_eval.e3_checks import frame_agreement, read_frame_votes
+            from steps.s7_eval.nodes import e3_metrics
+            source_path = a.input if a.input is not None else INPUTS[a.node]()
+            result = frame_agreement(read_frame_votes(source_path))
+            print(f"E3：共 {result['total_articles']} 篇，有效配對 {result['paired_articles']} 篇，"
+                  f"缺完整標註 {result['excluded_articles']} 篇")
+            metrics = e3_metrics(result)
+            for metric in metrics:
+                print(f"{metric.metric}\t{metric.value}\tn={metric.n}")
+            _write_e3_delivery(metrics, result, source_path, a.output_dir)
+            return 0
         if a.node == "E6c":
             from steps.s7_eval.topic_control_io import load_inputs
             inputs, source_path = load_inputs(a.input, a.min_per_class)

@@ -29,7 +29,11 @@ def write_metrics(metrics: list[Metric], tag: str) -> Path:
 
     正式的 s7_metrics_v1.csv 由建幃在 S7b 彙整，不在這裡產生。
     """
-    out = data_root() / "s7" / "runs" / f"{datetime.now():%Y%m%d_%H%M%S_%f}_{tag}.csv"
+    return _write_metrics(metrics, tag, data_root() / "s7")
+
+
+def _write_metrics(metrics: list[Metric], tag: str, output_dir: Path) -> Path:
+    out = output_dir / "runs" / f"{datetime.now():%Y%m%d_%H%M%S_%f}_{tag}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "x", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)

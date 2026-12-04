@@ -80,8 +80,21 @@ def e2_topic_reliable(topics: list[dict], human_sample: list[dict] | None = None
 
 # ---------------------------------------------------------------- E3 框架標注可信（S4）
 def e3_frames_reliable(frames_llm: list[dict], gold: list[dict]) -> list[Metric]:
-    """AI 標注接近人工，且不被主題帶著走。候選：與 gold 的一致性、同主題不同框架案例的表現。"""
-    raise NotImplementedError("建幃定案衡量方式後實作")
+    """E3 雙模型一致性。人工 gold 比較由另一項評估處理。"""
+    if gold is not None:
+        raise NotImplementedError("E3 目前實作雙模型一致性，人工 gold 比較尚未接線")
+    from steps.s7_eval.e3_checks import frame_agreement
+    return e3_metrics(frame_agreement(frames_llm))
+
+
+def e3_metrics(result) -> list[Metric]:
+    overall = result["overall"]
+    return [
+        Metric("E3", "alpha", overall["alpha"], n=overall["n"],
+               note="nominal α，合併全部文章 × 框架配對"),
+        *(Metric("E3", f"alpha_{frame}", values["alpha"], n=values["n"])
+          for frame, values in result["per_frame"].items()),
+    ]
 
 
 # ---------------------------------------------------------------- E4 語意軸品質（S5）
