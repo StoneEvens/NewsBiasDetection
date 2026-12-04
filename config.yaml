@@ -1,6 +1,6 @@
 # Pipeline settings, one section per step part (python run.py <part>). Paths are relative to
 # this file. Output goes to output/ (gitignored), or to NBD_DATA when that is set; each step
-# writes to its own folder (output/s1/, output/s2/clean/, ...; common/config.py STEP_DIRS).
+# writes to its own folder (output/<dataset>/s1/, output/<dataset>/s2/clean/, ...; common/config.py STEP_DIRS).
 
 data_dir: "data"           # tools' results (collector database and exports, Cook articles, axis
                            # preparation); gitignored. The pipeline's results go to output/
@@ -99,7 +99,7 @@ embedding:
   max_length: 32           # words and short phrases only
 
 cook:
-  # S4 (cook): the labelled articles of the Cook et al. (2025) framing dataset, scored with OUR
+  # The cook dataset (Plan D; --dataset cook): S1 reads these files, S2 cleans with the extra lists; scored with news's
   # vocabulary, word scores and corpus mean (steps 4-5), so they are on the same scale.
   dataset_file: "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"   # links and frame labels
   database: "data/cook_collection/framing_articles.sqlite"    # fetched text (tools/cook_collection/fetch_framing_dataset.py)
@@ -115,7 +115,7 @@ cap:                       # S3 (python -m steps.s3_topics.run cap | deliver); r
   concurrency: 48          # requests kept open at once (vLLM batches them)
   timeout: 300
   models:                  # exactly two, served by vLLM (OpenAI API) or LM Studio (backend: lmstudio).
-                           # key = labels_<key>.jsonl in output/s3/cap/ and the field cap_code_<key> in
+                           # key = labels_<key>.jsonl in output/<dataset>/s3/cap/ and the field cap_code_<key> in
                            # s3_topics (common.models; D-024). S4 votes with these same two models
                            # (llm_labels.model_options for its own settings, D-021)
     - {key: gptoss, model: "openai/gpt-oss-20b", base_url: "http://localhost:8011/v1", reasoning: low}
@@ -150,7 +150,8 @@ topics:
 
 frames:
   # S6 (frames): frame essences and weighted projection (see the roadmap, Plan 8, S6 (frames)).
-  # Labels: Cook's articles with the coders' labels; ours with the models' (S4 (llm_labels), vote_ours.csv).
+  # Per dataset (Plan D): news with the models' vote (s4_frames_llm), design B; cook with the coders'
+  # final labels (s4_gold), design A; python -m steps.s6_frame_model.run compare: design C and the halves.
   features: bias           # bias | bias_intensity (the 168 intensity scores added)
   threshold: share         # yes/no cut-offs: share (matching frame share, agreed 14 Nov) | best_f1 |
                            # false_alarm | precision
@@ -183,7 +184,6 @@ frames:
   min_group_side: 3        # within-topic d: a group needs this many articles on each side
   learning_curve: true     # design A with 25/50/75/100% of the training articles
   curve_resamples: 10
-  # ours_labels: left out = output/s4/llm_labels/vote_ours.csv
   seed: 42
 
 llm_labels:
@@ -192,8 +192,6 @@ llm_labels:
   definitions_file: "steps/s4_frames/resources/frames/frame_definitions.tsv"   # Cook et al.'s Table 1 + Chinese
   dataset_file: "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"  # for the two coders' own labels
   backend: lmstudio        # lmstudio | fake (tests only)
-  sets: [cook, ours]       # which articles to label: the scored Cook ones (benchmark; also fits the
-                           # cut-offs) and/or our sample
   # The two voting models are S3's, cap.models (D-021, D-024): their keys name s4_frames_llm's votes.
   # Settings only S4 needs go here, by key (think: its thinking setting; gpt-oss always reasons,
   # so think: true gives it think_max_tokens, and matches the cached answers of 士瑋's run).
@@ -235,3 +233,23 @@ llm_labels:
   sample_seed: 42
   check_per_frame: 10      # our articles per frame in check_sample.csv
   deliver_version: 2       # s4_frames_llm_v<this>.jsonl (python -m steps.s4_frames.run deliver, D-022); raise it when the content changes
+
+# Datasets (Plan D): python run.py <part> --dataset news | cook. The sections above are news's
+# settings (our articles); a dataset below lists only what differs, merged on top of them.
+# Results go to output/<dataset>/<step>/. Run cook after news: it uses news's vocabulary, word
+# scores and corpus mean (S5), so both are on one scale.
+datasets:
+  cook:                    # Cook et al.'s (2025) coded articles (section cook above for the files)
+    preprocess:
+      deliver_version: 1
+      split_method: given  # Cook et al.'s own split: train, dev -> valid, test
+      split_cuts: null
+      exclude_outlets: []
+      outlets_file: "steps/s2_preprocess/resources/outlets_cook.tsv"
+    cap:
+      deliver: {version: 1}
+    llm_labels:
+      deliver_version: 1   # s4_frames_llm (the models' votes) and s4_gold (the coders, gold_version)
+      gold_version: 1
+    axes:
+      deliver_version: 1

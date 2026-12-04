@@ -99,3 +99,16 @@ def test_config_extends(tmp_path):
     (tmp_path / "local.yaml").write_text("extends: base.yaml\nsec: {y: 3}\n", encoding="utf-8")
     c = load_config(tmp_path / "local.yaml")
     assert c["a"] == 1 and c["sec"] == {"x": 1, "y": 3} and "extends" not in c
+
+
+def test_config_datasets_block(tmp_path, monkeypatch):   # Plan D
+    from common.config import load_config
+    monkeypatch.delenv("NBD_DATASET", raising=False)
+    (tmp_path / "c.yaml").write_text("output_dir: out\nsec: {x: 1, y: 2}\ndatasets:\n  cook: {sec: {y: 5}}\n",
+                                     encoding="utf-8")
+    news, cook = load_config(tmp_path / "c.yaml"), load_config(tmp_path / "c.yaml", dataset="cook")
+    assert news.dataset == "news" and news["sec"] == {"x": 1, "y": 2}
+    assert cook.dataset == "cook" and cook["sec"] == {"x": 1, "y": 5}
+    assert cook.output_root() == tmp_path / "out" / "cook" and news.step_dir("load") == tmp_path / "out" / "news" / "s1"
+    monkeypatch.setenv("NBD_DATASET", "cook")
+    assert load_config(tmp_path / "c.yaml").dataset == "cook"

@@ -8,7 +8,7 @@ turns every vocabulary word and every axis pole word into a vector with the embe
                   scaled to length 1
 so a positive score in S5 (score) means "closer to the right pole".
 
-Vectors are cached per model in output/s5/embed/vectors/<model>/ (strings.txt + vectors.npy);
+Vectors are cached per model in output/<dataset>/s5/embed/vectors/<model>/ (strings.txt + vectors.npy);
 only strings not yet in the cache are embedded, so new articles or a stopword change cost
 seconds, and the model is not even loaded when nothing is missing.
 
@@ -16,7 +16,7 @@ Settings (config.yaml, section embedding): backend (sentence_transformers | fake
 fixed random vectors for the tests), model, dtype (bfloat16 | float16 | float32), quantization
 (none | 8bit), device, batch_size, max_length.
 
-Output (output/s5/embed/), besides part A's files:
+Output (output/<dataset>/s5/embed/), besides part A's files:
     axes.csv, axis_vectors.npy   the axes in use and their unit vectors (rows match)
     axis_words.csv               per axis: how similar the two poles are, and the 10 vocabulary
                                  words furthest toward each end (to judge what an axis measures)
@@ -99,13 +99,14 @@ class STEmbedder:
 class VectorStore:
     """string -> unit vector, cached on disk per model and settings."""
 
-    def __init__(self, cfg, embedder=None):
+    def __init__(self, cfg, embedder=None, dataset=None):
+        """dataset: whose cache (default the run's; other datasets read news's, Plan D)."""
         self.e = cfg.get("embedding") or {}
         backend = self.e.get("backend", "sentence_transformers")
         name = "fake" if backend == "fake" else \
             f"{self.e.get('model', 'Qwen/Qwen3-Embedding-4B')}_{self.e.get('dtype', 'bfloat16')}" + \
             ("_8bit" if self.e.get("quantization", "none") == "8bit" else "")
-        self.dir = cfg.step_dir("embed") / "vectors" / model_slug(name)
+        self.dir = cfg.step_dir("embed", dataset=dataset) / "vectors" / model_slug(name)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.strings, self.vectors = [], None
         if (self.dir / "vectors.npy").exists():
@@ -181,8 +182,30 @@ def axis_words(axes, A, vocab, W, sims, k=10):
     return pd.DataFrame(rows)
 
 
+def run_embed_from(cfg, base="news"):
+    """Another dataset (cook, Plan D) uses the base dataset's vocabulary, word scores and corpus
+    mean, so both are on one scale: no embedding here. Counts this dataset's words with the base
+    vocabulary (articles with fewer than min_words_per_article vocabulary words are left out) and
+    copies the base's vocabulary and axes."""
+    import shutil
+    from .vocab import count_with_vocabulary
+    src = cfg.step_dir("embed", dataset=base)
+    for f in ("vocabulary.txt", "axes.csv", "axis_vectors.npy"):
+        if not (src / f).exists():
+            raise RuntimeError(f"{src / f} is missing: run the {base} dataset's S5 first")
+    out = cfg.step_dir("embed")
+    for f in ("vocabulary.txt", "axes.csv", "axis_vectors.npy"):
+        shutil.copyfile(src / f, out / f)
+    vocab = (src / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
+    docs = count_with_vocabulary(cfg, vocab)
+    log.info("%s: %d articles counted with %s's vocabulary (%d words)", cfg.dataset, len(docs), base, len(vocab))
+    return {"words_embedded": 0, "vocabulary": len(vocab), "axes": None}
+
+
 def run_embed(cfg, embedder=None):
     """Returns {"words_embedded": n, "vocabulary": n, "axes": n}. `embedder` is for tests."""
+    if cfg.dataset != "news":
+        return run_embed_from(cfg)
     from .vocab import run_vocabulary
     vocab, _ = run_vocabulary(cfg)
     axes = load_axes(cfg.path((cfg.get("axes") or {}).get("file", "steps/s5_microframe/resources/axes/axes_zh.csv")))
@@ -202,9 +225,10 @@ def run_embed(cfg, embedder=None):
     return {"words_embedded": new, "vocabulary": len(vocab), "axes": len(axes)}
 
 
-def load_vectors(cfg, strings):
-    """Vectors for the given strings from the cache (for S5 (score))."""
-    store = VectorStore(cfg)
+def load_vectors(cfg, strings, dataset="news"):
+    """Vectors for the given strings from the cache (S5 (score); S6's baselines). The vectors live
+    in news's cache: the other datasets use news's vocabulary (Plan D)."""
+    store = VectorStore(cfg, dataset=dataset)
     missing = [s for s in strings if s not in store.index]
     if missing:
         raise RuntimeError(f"{len(missing)} words have no vector yet; run 'python run.py embed'.")

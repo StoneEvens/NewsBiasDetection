@@ -10,7 +10,7 @@ from steps.s1_collect.load import cap_per_month, run_load
 
 
 def load_dataset(cfg) -> list[dict]:
-    """S1 選出的文章（output/s1/articles.jsonl.gz）：doc_id（網址）、outlet、month、pub_day、section、title、text。"""
+    """S1 選出的文章（output/<dataset>/s1/articles.jsonl.gz）：doc_id（網址）、outlet、month、pub_day、section、title、text。"""
     return list(read_jsonl_gz(cfg.step_dir("load") / "articles.jsonl.gz"))
 
 

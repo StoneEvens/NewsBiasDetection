@@ -2,7 +2,7 @@
 
     python -m steps.s2_preprocess.run deliver
 
-讀 output/s2/clean/ 與 output/s2/segment/，加上：
+讀 output/<dataset>/s2/clean/ 與 output/<dataset>/s2/segment/，加上：
 - article_id：媒體代碼_網址 SHA-1 前 10 碼（協作規範；之後所有步驟靠它對回文章）。
   管線內部的檔案仍用 doc_id（網址），兩者可用 article_id() 互換。
 - camp、medium：resources/outlets.tsv。
@@ -13,7 +13,8 @@
   preprocess.split_cuts 指定 valid 與 test 的起始月份；沒指定時，取文章累計比例最接近
   preprocess.split_ratios（70/20/10）的月份邊界。同一個 dup_group 的文章全部放進組內最早
   一篇所在的 split（切點附近的重複文章不會跨 split）。split_method = random 時以 seed 隨機抽成
-  split_ratios 的比例，同組整組抽在一起（本機原型樣本只涵蓋 2026-01..2026-10，Plan C）。
+  split_ratios 的比例，同組整組抽在一起（本機原型樣本只涵蓋 2026-01..2026-10，Plan C）；
+  given 時沿用 S1 帶來的切分（Cook et al. 的 train、dev、test，dev 改稱 valid；Plan D）。
 - 清理後全文或斷詞為空的文章不放進交付檔（契約不允許），篇數寫進說明檔。
 契約檢查沒過就不寫檔；檔案已存在時不覆蓋（內容有改請升 preprocess.deliver_version）。
 """
@@ -74,13 +75,18 @@ def build(cfg) -> list[dict]:
 
     ratios = tuple(pre.get("split_ratios") or RATIOS)
     method = str(pre.get("split_method", "month"))
+    if method == "given":                         # cook: Cook et al.'s own split (Plan D); dev -> valid
+        build.cuts, build.method, build.moved = None, method, 0
+        given = {"train": "train", "dev": "valid", "valid": "valid", "test": "test"}
+        split = {d: given[str(clean[d].get("split") or "")] for d in ids}
+        return _rows(ids, clean, tokens, o, month, dup, split)
     if method == "random":                        # 本機原型樣本只有 10 個月，月份切不到 70/20/10
         build.cuts = None
         split = split_random(ids, dup, ratios, int(pre.get("seed", 42)))
         build.method, build.moved = method, 0
         return _rows(ids, clean, tokens, o, month, dup, split)
     if method != "month":
-        raise ValueError(f"preprocess.split_method: month or random, not {method!r}")
+        raise ValueError(f"preprocess.split_method: month, random or given, not {method!r}")
     if pre.get("split_cuts"):
         cuts = tuple(str(x) for x in pre["split_cuts"])
     else:
@@ -141,7 +147,8 @@ def run_deliver(cfg):
     n = write_jsonl(out, rows)
     by_split = Counter(r["split"] for r in rows)
     n_dup = sum(r["dup_group"] is not None for r in rows)
-    how = "time, whole months" if build.method == "month" else "random (seeded), whole dup_groups"
+    how = {"month": "time, whole months", "random": "random (seeded), whole dup_groups",
+           "given": "the dataset's own split (dev -> valid)"}[build.method]
     write_sidecar(out, params={"deliver_version": version, "split": how, "split_method": build.method,
                                "split_cuts": list(build.cuts) if build.cuts else None, "seed": pre.get("seed", 42), "split_ratios": list(pre.get("split_ratios") or RATIOS),
                                "dedup": pre.get("dedup") or {}, "exclude_outlets": pre.get("exclude_outlets") or []},

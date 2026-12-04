@@ -119,16 +119,18 @@ def _frame_ok(c):
 
 
 def frame_codes_valid(key, max_frames=MAX_FRAMES_PER_ARTICLE):
-    def check(rows):
+    def check(rows, limit=True):
+        """limit=False：不檢查框架個數（Cook et al. 的標注者可標超過 3 個，Plan D）。"""
         errs = []
         for r in rows:
             codes = r[key]
             if any(not _frame_ok(c) for c in codes):
                 errs.append(f"{r['article_id']} 的 {key} 有不認得的框架（名稱或 1–15 代碼）：{codes}")
-            elif max_frames is not None and len(codes) > max_frames:
+            elif limit and max_frames is not None and len(codes) > max_frames:
                 errs.append(f"{r['article_id']} 的 {key} 超過 {max_frames} 個")
         return errs[:20]
     check.__name__ = f"frame_codes_valid({key})"
+    check.has_limit = max_frames is not None
     return check
 
 
@@ -235,13 +237,25 @@ def check_fields(contract: Contract, rows: list[dict]) -> list[str]:
     return errs
 
 
-def validate(name: str, rows: list[dict]) -> list[str]:
-    """回傳所有錯誤；空清單代表可以交付。"""
+# 只適用於我們的新聞（news）的檢查：Cook et al. 的資料是別的媒體，用他們自己的切分（Plan D，決定 4 Dec）；
+# 每篇至多 3 個框架也只限 news（Cook 的標注者可標更多，s4_gold 照原樣保存）。
+NEWS_ONLY = {"known_outlets", "split_ratio"}
+
+
+def validate(name: str, rows: list[dict], dataset: str | None = None) -> list[str]:
+    """回傳所有錯誤；空清單代表可以交付。dataset：news 或 cook，None = 這次執行的資料集。"""
+    from common.paths import current_dataset
+    dataset = dataset or current_dataset()
     contract = CONTRACTS[name]
     errs = check_fields(contract, rows)
     if errs:
         return errs  # 欄位不對時後面的檢查沒意義
     for chk in contract.checks:
+        if dataset != "news" and getattr(chk, "__name__", "") in NEWS_ONLY:
+            continue
+        if dataset != "news" and getattr(chk, "has_limit", False):
+            errs += chk(rows, limit=False)
+            continue
         errs += chk(rows)
     return errs
 

@@ -29,8 +29,8 @@ class NativeE4Test(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        environment = patch.dict(os.environ, {"NBD_DATA": str(self.root)})
+        self.root = Path(temporary.name) / "news"     # <NBD_DATA>/<dataset>/ (Plan D)
+        environment = patch.dict(os.environ, {"NBD_DATA": temporary.name, "NBD_DATASET": "news"})
         environment.start()
         self.addCleanup(environment.stop)
         self.folder = self.root / "s5" / "score"

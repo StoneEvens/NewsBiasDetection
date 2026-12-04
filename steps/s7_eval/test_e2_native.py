@@ -54,17 +54,17 @@ class NativeE2Test(unittest.TestCase):
             NODES["E2"]([{"agree": True, "cap_code": 5}])
 
     def test_cli_json_result_has_same_v2_fields(self):
-        with TemporaryDirectory() as folder, patch.dict(os.environ, {"NBD_DATA": folder}):
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {"NBD_DATA": folder, "NBD_DATASET": "news"}):
             source = Path(folder) / "topics.jsonl"
             source.write_text("\n".join(map(json.dumps, topics([(5, 5), (8, 8), (None, 5)]))), encoding="utf-8-sig")
             with redirect_stdout(StringIO()):
                 self.assertEqual(main(["E2", "--input", str(source)]), 0)
-            result = json.loads((Path(folder) / "s7/s7_e2_result_v1.json").read_text(encoding="utf-8"))
+            result = json.loads((Path(folder) / "news/s7/s7_e2_result_v1.json").read_text(encoding="utf-8"))
             self.assertEqual(set(result), {"total", "valid_count", "missing_count", "consensus_count",
                                            "consensus_rate", "alpha", "interpretation"})
             self.assertEqual(result["alpha"], 1)
             self.assertEqual(result["consensus_rate"], 2 / 3)
-            self.assertFalse(validate("s7_metrics", read_jsonl(Path(folder) / "s7/s7_e2_metrics_v1.jsonl")))
+            self.assertFalse(validate("s7_metrics", read_jsonl(Path(folder) / "news/s7/s7_e2_metrics_v1.jsonl")))
 
 
 if __name__ == "__main__":

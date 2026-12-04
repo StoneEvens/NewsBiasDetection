@@ -6,35 +6,28 @@ as the human coders saw them) and an article (title and the first `chars` charac
 cleaned text), and give every frame a strength: 0 absent, 1 mentioned, 2 clearly used, 3 central.
 Strength >= `present_at` (2) counts as present.
 
-Done for the scored Cook articles (to check the models against the human coders) and for a sample
-of our articles (equal per outlet, `sample_size`), by every model in `models`, each with its own
-thinking setting. The models are combined by `vote`:
-    mean      (default) the models' strengths are added (0 to 3 x models). A frame is present when
-              the total reaches that frame's cut-off. cutoff: share (default) sets each cut-off by
-              matching frame share (PCut, Yang 2001): on Cook's train + dev articles, the total at
-              which the share of articles marked comes closest to the share the coders marked (ties
-              to the lower total). The cut-offs are saved in cutoffs.csv and carried to our articles
-              as totals; a run without the Cook set reads them from there. cutoff: fixed uses one
-              cut-off for every frame, mean strength >= `mean_at`.
-    cutoff: f1 selects per-frame cut-offs maximizing F1 on Cook train + dev,
-               then evaluates them on Cook test.
+Each run labels its own dataset (Plan D): news (ours; a sample, or every article with per_month:
+all) or cook (Cook et al.'s coded articles, to check the models against the human coders and to
+fit the cut-offs). The two voting models are S3's (cap.models, D-021, D-024); extra_models are
+asked too, outside the vote unless vote: true. The models are combined by `vote`:
+    mean      (default) the models' strengths are added (0 to 3 x models); a frame is present when
+              the total reaches the frame's cut-off. cutoff: share or f1 reads the cut-offs from the
+              file tools/cutoffs/fit_cutoffs.py writes (steps/s4_frames/resources/cutoffs/, fitted on
+              Cook's train + dev articles; Plan D). cutoff: fixed uses mean strength >= `mean_at`
+              for every frame.
     majority  present when more than half of the models give strength >= `present_at`.
 The average strength is kept too, as a graded score.
 
-Benchmark on Cook, per source (each model, the vote) and frame: AUC against the final labels,
-precision, recall, F1, and F1 against each of the two individual coders. The human bar is
-coder 1 against coder 2. error_overlap.csv shows how often two models make the same mistake
-(voting only helps where they differ).
+Benchmark (cook): per source (each model, the vote) and frame, AUC against Cook's final labels,
+precision, recall, F1, and F1 against each of the two coders; the human bar is coder 1 against
+coder 2. error_overlap.csv shows how often two models make the same mistake.
 
-Output (output/s4/llm_labels/):
-    labels_cook.csv, labels_ours.csv  per article, model, thinking setting and note: strength per frame
-    vote_cook.csv, vote_ours.csv      per article: present by the vote (0/1) and mean strength
-    cutoffs.csv                       per frame: the cut-off (total and mean), the coders' and the
-                                      models' share on the articles it was fitted on, F1 there and
-                                      on Cook's test articles (the honest check)
-    benchmark.csv                     per split (all, train_dev, test), source and frame, plus ALL rows
-    error_overlap.csv                 per pair of models: share of mistakes in common
-    check_sample.csv                  our articles to hand check (vote labels; kept once marked)
+Output (output/<dataset>/s4/llm_labels/):
+    labels.csv          per article, model, thinking setting and note: strength per frame
+    vote.csv            per article: present by the vote (0/1) and mean strength
+    benchmark.csv       cook: per split (all, train_dev, test), source and frame, plus ALL rows
+    error_overlap.csv   cook: per pair of models, share of mistakes in common
+    check_sample.csv    news: our articles to hand check (vote labels; kept once marked)
     failures.csv, cache/, info.json
 Answers are cached per model, thinking setting and prompt, so rerunning or adding a model only
 asks for what is missing.
@@ -42,14 +35,13 @@ asks for what is missing.
 import hashlib
 import json
 import re
-import shutil
 import time
 
 import numpy as np
 import pandas as pd
 
 from common.text import PLACEHOLDER
-from common.config import log, read_jsonl_gz
+from common.config import log
 import steps.s3_topics as T
 
 SYSTEM = ("你是新聞框架（news frame）分析助理。依照給定的框架定義，判斷新聞文章使用了哪些框架。"
@@ -223,7 +215,7 @@ def settings(cfg):
         "definitions_file": get("definitions_file", "steps/s4_frames/resources/frames/frame_definitions.tsv"),
         "dataset_file": get("dataset_file", "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"),
         "backend": get("backend", "lmstudio"),
-        "sets": list(get("sets", ["cook", "ours"])),
+        "cutoffs_file": f.get("cutoffs_file") or "",
         "chars": int(get("chars", 1500)),
         "max_tokens": int(get("max_tokens", 400)),
         "think_max_tokens": int(get("think_max_tokens", 8000)),
@@ -271,8 +263,9 @@ def settings(cfg):
         raise ValueError("llm_labels.vote: majority or mean")
     if s["cutoff"] not in ("share", "fixed", "f1"):
         raise ValueError("llm_labels.cutoff: share, fixed or f1")
-    if not set(s["sets"]) <= {"cook", "ours"}:
-        raise ValueError("llm_labels.sets: use cook and/or ours")
+    if f.get("sets"):
+        raise ValueError("llm_labels.sets is no longer used: each run labels its own dataset (--dataset news | "
+                         "cook, Plan D)")
     return s
 
 
@@ -282,54 +275,48 @@ def source_name(model, think, note=""):
 
 
 def gather(cfg, s):
-    """Scored Cook articles (rows as output/s4/cook/docs.csv) and our articles from the S2
-    deliverable (s2_articles, through load_articles; Plan C): {set: DataFrame(doc_id, outlet,
-    title, text, group)}. doc_id is the article's URL, as in the cache and vote_*.csv.
-    group (only shown in check_sample.csv): Cook's from output/s3/topics.csv as before, ours the
-    agreed CAP label of s3_topics when there is one, else "other"."""
-    need = [(cfg.step_dir("cook") / f, "cook") for f in ("docs.csv", "labels.csv", "articles.jsonl.gz")]
-    for fpath, step in need:
-        if "cook" in s["sets"] and not fpath.exists():
-            raise RuntimeError(f"{fpath} is missing. Run 'python run.py {step}' first.")
-    out, text, group = {}, {}, {}
-    if "cook" in s["sets"]:
-        text.update({a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("cook") / "articles.jsonl.gz")})
-        cook = pd.read_csv(cfg.step_dir("cook") / "docs.csv", encoding="utf-8-sig")[["doc_id"]]
-        cook["outlet"] = [text[d].get("outlet", "") for d in cook["doc_id"]]
-        tfile = cfg.step_dir("topics") / "topics.csv"
-        if tfile.exists():
-            t = pd.read_csv(tfile, encoding="utf-8-sig", keep_default_na=False)
-            group.update(t[t["set"] == "cook"].set_index("doc_id")["group"].to_dict())
-        out["cook"] = cook
-    if "ours" in s["sets"]:
-        from steps.s2_preprocess import load_articles
-        arts = load_articles()
-        text.update({a["url"]: a for a in arts})
-        ours = pd.DataFrame({"doc_id": [a["url"] for a in arts], "outlet": [a["outlet"] for a in arts],
-                             "month": [a["month"] for a in arts]})
-        try:
-            from steps.s3_topics import load_topics
-            url = {a["article_id"]: a["url"] for a in arts}
-            group.update({url[r["article_id"]]: r["cap_label"] for r in load_topics()
-                          if r["cap_label"] and r["article_id"] in url})
-        except FileNotFoundError:
-            log.info("No s3_topics yet: check_sample.csv shows every group as other")
+    """The run's dataset's articles from its S2 deliverable (s2_articles, through load_articles;
+    Plans C and D): DataFrame(doc_id, outlet, title, text, group, split). doc_id is the article's
+    URL, as in the cache and labels.csv. news: per_month or sample_size picks a sample (all when
+    per_month is all); cook: every article. group (only shown in check_sample.csv): the agreed CAP
+    label of s3_topics when there is one, else "other"."""
+    from steps.s2_preprocess import load_articles
+    arts = load_articles()
+    df = pd.DataFrame({"doc_id": [a["url"] for a in arts], "outlet": [a["outlet"] for a in arts],
+                       "month": [a.get("month") for a in arts], "split": [a["split"] for a in arts],
+                       "title": [a.get("title") or "" for a in arts], "text": [a.get("text") or "" for a in arts]})
+    group = {}
+    try:
+        from steps.s3_topics import load_topics
+        url = {a["article_id"]: a["url"] for a in arts}
+        group = {url[r["article_id"]]: r["cap_label"] for r in load_topics()
+                 if r["cap_label"] and r["article_id"] in url}
+    except FileNotFoundError:
+        log.info("No s3_topics yet: check_sample.csv shows every group as other")
+    if cfg.dataset == "news":
         if s["per_month"] == "all":
-            log.info("Our articles: all %d of s2_articles (per_month: all)", len(ours))
-        elif s["per_month"]:
-            lab = cfg.step_dir("llm_labels") / "labels_ours.csv"
-            prefer = pd.read_csv(lab, encoding="utf-8-sig", usecols=["doc_id"])["doc_id"] if lab.exists() else []
-            ours = sample_by_month(ours, s["per_month"], s["sample_seed"], prefer)
-            log.info("Our sample: %d articles, %s per month (%s)", len(ours), s["per_month"],
-                     ", ".join(f"{m} {n}" for m, n in ours.groupby("month").size().items()))
+            log.info("Our articles: all %d of s2_articles (per_month: all)", len(df))
         else:
-            ours = sample_ours(ours, s["sample_size"], s["sample_seed"], s["sample_base"])
-        out["ours"] = ours[["doc_id", "outlet"]].reset_index(drop=True)
-    for name, df in out.items():
-        df["title"] = [text[d].get("title") or "" for d in df["doc_id"]]
-        df["text"] = [text[d].get("text") or "" for d in df["doc_id"]]
-        df["group"] = [group.get(d) or "other" for d in df["doc_id"]]
-    return {k: v for k, v in out.items() if k in s["sets"]}
+            lab = cfg.step_dir("llm_labels") / "labels.csv"
+            prefer = pd.read_csv(lab, encoding="utf-8-sig", usecols=["doc_id"])["doc_id"] if lab.exists() else []
+            keep = (sample_by_month(df, s["per_month"], s["sample_seed"], prefer) if s["per_month"]
+                    else sample_ours(df, s["sample_size"], s["sample_seed"], s["sample_base"]))
+            df = df[df["doc_id"].isin(set(keep["doc_id"]))]
+            log.info("Our sample: %d articles", len(df))
+    else:
+        log.info("%s: all %d articles of s2_articles", cfg.dataset, len(df))
+    df = df.reset_index(drop=True)
+    df["group"] = [group.get(d) or "other" for d in df["doc_id"]]
+    return df
+
+
+def cutoffs_file(cfg, s):
+    """The cut-off file S4 reads (llm_labels.cutoffs_file, else the tool's default for the two
+    voting models: steps/s4_frames/resources/cutoffs/cutoffs_<key1>_<key2>.csv; Plan D)."""
+    if s.get("cutoffs_file"):
+        return cfg.path(s["cutoffs_file"])
+    keys = [m["key"] for m in s["models"] if m["vote"]]
+    return cfg.path(f"steps/s4_frames/resources/cutoffs/cutoffs_{'_'.join(keys)}.csv")
 
 
 # --------------------------------------------------------------------------- labelling ----
@@ -392,25 +379,6 @@ def vote(strengths, present_at, cut=None):
     mean = A.mean(0)
     present[~ok], mean[~ok] = np.nan, np.nan
     return present, mean
-
-
-def fit_share_cutoffs(total, Y, n_models):
-    """Matching frame share (PCut): per frame, the total (1 .. 3 x models) whose share of articles
-    marked is closest to the coders' share; ties go to the lower total."""
-    grid = range(1, 3 * n_models + 1)
-    return np.array([min(grid, key=lambda t: abs((total[:, k] >= t).mean() - Y[:, k].mean()))
-                     for k in range(Y.shape[1])], dtype=int)
-
-
-def fit_f1_cutoffs(total, Y, n_models):
-    """Per-frame total threshold maximizing F1 on Cook train + dev.
-
-    Ties choose the lower threshold, as in fit_share_cutoffs. Include 3*n_models+1
-    so a frame can be predicted absent for every article when that fits best.
-    """
-    grid = range(1, 3 * n_models + 2)
-    return np.array([min(grid, key=lambda t: -f1((total[:, k] >= t).astype(int), Y[:, k]))
-                     for k in range(Y.shape[1])], dtype=int)
 
 
 # --------------------------------------------------------------------------- benchmark ----
@@ -502,146 +470,112 @@ def check_sample(path, df, P, codes, s):
 
 # ---------------------------------------------------------------------------------- step ----
 def run_llm_labels(cfg, clients=None, limit=None):
-    """clients: {source: callable} to use instead of LM Studio (tests)."""
+    """Label the run's dataset (news or cook, Plan D). clients: {source: callable} to use instead
+    of LM Studio (tests)."""
     t0 = time.time()
     s = settings(cfg)
     defs_file = cfg.path(s["definitions_file"])
     defs = load_definitions(defs_file)
     codes = list(defs["frame"])
     out = cfg.step_dir("llm_labels")
-    data = gather(cfg, s)
-    log.info("Models: %s; sets: %s; vote: %s", ", ".join(m["source"] for m in s["models"]),
-             ", ".join(data), s["vote"])
+    df = gather(cfg, s)
+    name = cfg.dataset
+    log.info("Models: %s; dataset: %s (%d articles); vote: %s", ", ".join(m["source"] for m in s["models"]),
+             name, len(df), s["vote"])
 
-    strengths = {name: {} for name in data}
-    failures = []
+    strengths, failures = {}, []
     for m in s["models"]:
         client = (clients or {}).get(m["source"]) or make_client(s, m)
-        for name, df in data.items():
-            log.info("--- %s on %s: %d articles", m["source"], name, len(df))
-            S, f = label(df, name, defs, s, m, client, out, limit)
-            strengths[name][m["source"]] = S
-            failures += f
+        log.info("--- %s: %d articles", m["source"], len(df))
+        S, f = label(df, name, defs, s, m, client, out, limit)
+        strengths[m["source"]] = S
+        failures += f
     pd.DataFrame(failures, columns=["source", "set", "doc_id", "title", "error"]).to_csv(
         out / "failures.csv", index=False, encoding="utf-8-sig")
     if failures:
         log.warning("%d answers missing (failures.csv); run the step again to retry them", len(failures))
 
-    # the Cook articles' answer key: final labels, the two coders, the official split
-    if "cook" in data:
-        ids = list(data["cook"]["doc_id"])
-        lab = pd.read_csv(cfg.step_dir("cook") / "labels.csv", encoding="utf-8-sig").set_index("doc_id")
-        Y = lab.loc[ids, codes].values.astype(int)
-        dataset = cfg.path(s["dataset_file"])
-        if dataset.exists():
-            c1, c2, split = coder_labels(dataset, ids, codes)
-        else:
-            log.warning("%s not found: no comparison with the individual coders", dataset)
-            c1 = c2 = np.zeros_like(Y)
-            split = np.array([""] * len(ids))
+    rows = []
+    for m in s["models"]:
+        part = pd.DataFrame(strengths[m["source"]], columns=codes)
+        part.insert(0, "note", m["note"])
+        part.insert(0, "think", m["think"])
+        part.insert(0, "model", m["model"])
+        part.insert(0, "outlet", df["outlet"].values)
+        part.insert(0, "doc_id", df["doc_id"].values)
+        rows.append(part)
+    pd.concat(rows, ignore_index=True).to_csv(out / "labels.csv", index=False, encoding="utf-8-sig",
+                                              float_format="%.0f")
 
-    # cut-offs for the vote
+    # cut-offs for the vote: fixed, or from the file the cut-off tool writes (tools/cutoffs; Plan D)
     voter_names = [m["source"] for m in s["models"] if m["vote"]]
     n_voters = len(voter_names)
-    cut, cutoffs = None, None
+    cut = None
     if s["vote"] == "mean" and n_voters:
-        cfile = out / "cutoffs.csv"
         if s["cutoff"] == "fixed":
             cut = np.full(len(codes), int(np.ceil(s["mean_at"] * n_voters - 1e-9)))
             log.info("Cut-off: mean strength >= %g for every frame (total >= %d)", s["mean_at"], cut[0])
-        elif "cook" in data:
-            A = np.stack([strengths["cook"][v] for v in voter_names])
-            answered = ~np.isnan(A).any(axis=(0, 2))
-            fit = np.isin(split, ["train", "dev"]) & answered
-            if not fit.any():
-                log.warning("Cook's official split not found: cut-offs fitted on all Cook articles")
-                fit = answered
-            total = np.nan_to_num(A).sum(0)
-            cut = (fit_f1_cutoffs(total[fit], Y[fit], n_voters) if s["cutoff"] == "f1"
-                   else fit_share_cutoffs(total[fit], Y[fit], n_voters))
-            test = (split == "test") & answered
-            cutoffs = pd.DataFrame({
-                "frame": codes, "total_at": cut, "mean_at": np.round(cut / n_voters, 3),
-                "coders_share": Y[fit].mean(0).round(3), "marked_share": (total[fit] >= cut).mean(0).round(3),
-                "f1_fitted": [round(f1((total[fit, k] >= cut[k]).astype(int), Y[fit, k]), 3) for k in range(len(codes))],
-                "f1_test": [round(f1((total[test, k] >= cut[k]).astype(int), Y[test, k]), 3) if test.any() else np.nan
-                            for k in range(len(codes))],
-                "fitted_on": int(fit.sum()), "models": " + ".join(voter_names),
-                "method": s["cutoff"]})
-            cutoffs.to_csv(cfile, index=False, encoding="utf-8-sig")
-            log.info("Cut-offs by %s, fitted on %d Cook articles: %s",
-                     "maximizing per-frame F1" if s["cutoff"] == "f1" else "matching frame share", fit.sum(),
-                     ", ".join(f"{c} {t}" for c, t in zip(codes, cut)))
         else:
+            cfile = cutoffs_file(cfg, s)
             if not cfile.exists():
-                raise RuntimeError("cutoff: share/f1 needs the Cook set once to fit the cut-offs; add cook to "
-                                   "llm_labels.sets (its answers come from the cache)")
-            cutoffs = pd.read_csv(cfile, encoding="utf-8-sig")
-            if (cutoffs["models"].iloc[0] != " + ".join(voter_names)
-                    or list(cutoffs["frame"]) != codes
-                    or (cutoffs["method"].iloc[0] if "method" in cutoffs else "share") != s["cutoff"]):
-                raise RuntimeError(f"{cfile.name} was fitted for other models or frames; add cook to "
-                                   "llm_labels.sets to refit")
-            cut = cutoffs["total_at"].values.astype(int)
-            log.info("Cut-offs read from %s", cfile)
+                msg = (f"{cfile} is missing: fit the cut-offs with 'python tools/cutoffs/fit_cutoffs.py' "
+                       "(from the cook run's labels.csv)")
+                if name == "cook":
+                    log.warning("%s; labels.csv is written, the vote is left out until then", msg)
+                else:
+                    raise RuntimeError(msg)
+            else:
+                cutoffs = pd.read_csv(cfile, encoding="utf-8-sig")
+                if (cutoffs["models"].iloc[0] != " + ".join(voter_names) or list(cutoffs["frame"]) != codes
+                        or (cutoffs["method"].iloc[0] if "method" in cutoffs else "share") != s["cutoff"]):
+                    raise RuntimeError(f"{cfile.name} was fitted for other models, frames or method "
+                                       f"({cutoffs['models'].iloc[0]}); refit it with tools/cutoffs/fit_cutoffs.py")
+                cut = cutoffs["total_at"].values.astype(int)
+                log.info("Cut-offs read from %s", cfile)
     vote_name = ("vote (majority)" if s["vote"] == "majority" else
                  f"vote (mean >= {s['mean_at']:g})" if s["cutoff"] == "fixed" else
                  "vote (mean, F1 cut-offs)" if s["cutoff"] == "f1" else "vote (mean, share cut-offs)")
 
-    # labels and votes
-    votes = {}
-    for name, df in data.items():
-        rows = []
-        for m in s["models"]:
-            S = strengths[name][m["source"]]
-            part = pd.DataFrame(S, columns=codes)
-            part.insert(0, "note", m["note"])
-            part.insert(0, "think", m["think"])
-            part.insert(0, "model", m["model"])
-            part.insert(0, "outlet", df["outlet"].values)
-            part.insert(0, "doc_id", df["doc_id"].values)
-            rows.append(part)
-        pd.concat(rows, ignore_index=True).to_csv(out / f"labels_{name}.csv", index=False, encoding="utf-8-sig",
-                                                  float_format="%.0f")
-        voters = {m["source"]: strengths[name][m["source"]] for m in s["models"] if m["vote"]}
-        if not voters:
-            continue
+    voters = {src: strengths[src] for src in voter_names}
+    present = mean = None
+    if voters and (s["vote"] == "majority" or cut is not None):
         present, mean = vote(voters, s["present_at"], cut if s["vote"] == "mean" else None)
-        votes[name] = (present, mean)
         v = pd.DataFrame({"doc_id": df["doc_id"], "outlet": df["outlet"]})
         v["n_models"] = len(voters)
         for k, c in enumerate(codes):
             v[c] = present[:, k]
         for k, c in enumerate(codes):
             v[f"mean_{c}"] = mean[:, k]
-        v.to_csv(out / f"vote_{name}.csv", index=False, encoding="utf-8-sig", float_format="%.3g")
+        v.to_csv(out / "vote.csv", index=False, encoding="utf-8-sig", float_format="%.3g")
 
-    info = {"models": [m["source"] for m in s["models"]], "vote": vote_name, "failed": len(failures),
-            "definitions_file_md5": hashlib.md5(defs_file.read_bytes()).hexdigest(), "settings": s}
-
+    info = {"dataset": name, "models": [m["source"] for m in s["models"]], "vote": vote_name,
+            "failed": len(failures), "definitions_file_md5": hashlib.md5(defs_file.read_bytes()).hexdigest(),
+            "settings": s}
     if cut is not None:
         info["cutoffs"] = dict(zip(codes, [int(c) for c in cut]))
+        info["cutoffs_file"] = str(cutoffs_file(cfg, s))
 
-    # benchmark on Cook (with share cut-offs, the all and train_dev rows include the articles the
-    # cut-offs were fitted on; the test rows are the honest check)
-    if "cook" in data:
+    # benchmark against Cook's coders (cook dataset; with share cut-offs the all and train_dev rows
+    # include the articles the cut-offs were fitted on; the test rows are the honest check)
+    dataset_file = cfg.path(s["dataset_file"])
+    if name == "cook" and dataset_file.exists():
+        ids = list(df["doc_id"])
+        ds = pd.read_csv(dataset_file, dtype=str, keep_default_na=False).drop_duplicates("web_link").set_index("web_link")
+        Y = np.array([[c in [x.strip() for x in ds.at[d, "frames"].split(",")] for c in codes] for d in ids], dtype=int)
+        c1, c2, split = coder_labels(dataset_file, ids, codes)
         presents = {src: np.where(np.isnan(S), np.nan, (S >= s["present_at"]).astype(float))
-                    for src, S in strengths["cook"].items()}
+                    for src, S in strengths.items()}
         rows = []
-        parts = [("all", np.ones(len(ids), bool)), ("train_dev", np.isin(split, ["train", "dev"])),
-                 ("test", split == "test")]
-        for part, sel in parts:
+        for part, sel in [("all", np.ones(len(ids), bool)), ("train_dev", np.isin(split, ["train", "dev"])),
+                          ("test", split == "test")]:
             if not sel.any():
                 continue
             before = len(rows)
-            for src, S in strengths["cook"].items():
+            for src, S in strengths.items():
                 rows += bench_rows(src, Y[sel], S[sel], np.nan_to_num(presents[src][sel]), c1[sel], c2[sel], codes)
-            if n_voters > 1:
-                present, mean = votes["cook"]
-                rows += bench_rows(vote_name, Y[sel], mean[sel], np.nan_to_num(present[sel]),
-                                   c1[sel], c2[sel], codes)
-            if dataset.exists():
-                rows += human_bar(c1[sel], c2[sel], codes)
+            if n_voters > 1 and present is not None:
+                rows += bench_rows(vote_name, Y[sel], mean[sel], np.nan_to_num(present[sel]), c1[sel], c2[sel], codes)
+            rows += human_bar(c1[sel], c2[sel], codes)
             for r in rows[before:]:
                 r["split"] = part
         bench = pd.DataFrame(rows)
@@ -656,19 +590,12 @@ def run_llm_labels(cfg, clients=None, limit=None):
                      "mean AUC %.3f, micro-F1 %.3f; vs coder 1 / 2: %.3f / %.3f" %
                      (r["auc"], r["f1"], r["f1_vs_coder1"], r["f1_vs_coder2"]))
 
-    # hand check of our labels (vote when there are several models)
-    if "ours" in data:
-        check = out / "check_sample.csv"
-        if "ours" not in votes:
-            log.warning("No model votes (vote: false everywhere): no check sample")
-            present = None
-        else:
-            present = votes["ours"][0]
-        if present is not None:
-            ok = ~np.isnan(present).any(1)
-            check_sample(check, data["ours"][ok].reset_index(drop=True), present[ok], codes, s)
+    # hand check of our labels (news, the vote)
+    if name == "news" and present is not None:
+        ok = ~np.isnan(present).any(1)
+        check_sample(out / "check_sample.csv", df[ok].reset_index(drop=True), present[ok], codes, s)
 
     info["minutes"] = round((time.time() - t0) / 60, 1)
     (out / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
-    log.info("Saved S4 (llm_labels) to %s (%.1f min)", out, (time.time() - t0) / 60)
+    log.info("Saved S4 (llm_labels, %s) to %s (%.1f min)", name, out, (time.time() - t0) / 60)
     return info

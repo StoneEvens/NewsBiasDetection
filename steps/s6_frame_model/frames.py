@@ -31,8 +31,8 @@ labels (s4_frames_llm's frames_all; unchecked until the hand check is done).
 
 Our articles are read only through the contract (Plan C): load_articles (tokens, for the word
 counts), load_topics, load_frames_llm, load_scores and load_words (vocabulary and word x axis
-scores; D-026). Cook's articles still come from S4 (cook), with the prototype's topic groups in
-output/s4/cook/topics.csv until the Cook split.
+scores; D-026). Each dataset runs on its own (Plan D): news (our articles, the models' vote) and
+cook (Cook et al.'s articles, the coders' final labels from s4_gold); run_compare reads both.
 
 Topic groups are weights (D-025): an article counts 1 in its topic when S3's two models agree,
 1/2 in each model's topic when they disagree (also when only one gave a valid code), and is left
@@ -65,7 +65,7 @@ also scored against each of Cook's coders beside their agreement with each other
 cut-offs, frame shares, and the training articles' out-of-fold scores with their labels (for the
 probabilities added in step 9).
 
-Output (output/s6/):
+Output (output/<dataset>/s6/):
     evaluation.csv      per design, feature set and frame (+ ALL): AUC, average precision,
                         precision, recall, F1 (ALL: mean AUC and micro-F1 with intervals)
     random_axes.csv     per design: mean AUC of our axes and of every random axis set
@@ -89,7 +89,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from common.config import log, read_jsonl_gz
+from common.config import log
+from common.frames import FRAME_NAMES
 
 DESIGNS = {"A": "Cook train+dev -> Cook test (coders)", "B": "ours, k-fold (models)",
            "C": "Cook -> ours (coders -> models)"}
@@ -98,36 +99,6 @@ ESSENCES = ("today", "within_topic", "blend")
 
 
 # ------------------------------------------------------------------------------ data ----
-def load_cook(cfg, s):
-    """Cook's articles as prepared by S4 (cook), unchanged by Plan C (the Cook split is deferred).
-    Their topic groups are the prototype's, kept in output/s4/cook/topics.csv."""
-    cook = cfg.step_dir("cook")
-    for f in ("bias.npy", "intensity.npy", "docs.csv", "labels.csv", "axes.csv", "articles.jsonl.gz", "topics.csv"):
-        if not (cook / f).exists():
-            raise RuntimeError(f"output/s4/cook/{f} is missing. Run 'python run.py cook' first "
-                               "(topics.csv: Cook's topic groups, kept from the prototype).")
-    docs = pd.read_csv(cook / "docs.csv", encoding="utf-8-sig")
-    labels = pd.read_csv(cook / "labels.csv", encoding="utf-8-sig")
-    if list(labels["doc_id"]) != list(docs["doc_id"]):
-        raise RuntimeError("labels.csv and docs.csv disagree; rerun 'python run.py cook'")
-    frames = [c for c in labels.columns if c != "doc_id"]
-    split = np.array([""] * len(docs), dtype=object)
-    dfile = cfg.path(s["dataset_file"])
-    if dfile.exists():
-        d = pd.read_csv(dfile, encoding="utf-8-sig").set_index("web_link")
-        if "dataset_splits" in d:
-            split = d["dataset_splits"].reindex(docs["doc_id"]).fillna("").astype(str).values
-    if not (split == "test").any():
-        log.warning("Cook's official split not found in %s: design A is skipped", dfile)
-    t = pd.read_csv(cook / "topics.csv", encoding="utf-8-sig", keep_default_na=False)
-    group = t[t["set"] == "cook"].set_index("doc_id")["group"].replace("", "other")
-    return {"docs": docs, "frames": frames, "Y": labels[frames].values.astype(int),
-            "B": np.load(cook / "bias.npy").astype(np.float64),
-            "I": np.load(cook / "intensity.npy").astype(np.float64),
-            "groups": [{f"cook:{group.get(d, 'other')}": 1.0} for d in docs["doc_id"]], "split": split,
-            "axes": pd.read_csv(cook / "axes.csv", dtype=str, encoding="utf-8-sig").fillna("")}
-
-
 def topic_weights(codes):
     """An article's topic groups from its two models' CAP codes (Plan C, decided 3 Dec): both agree
     -> weight 1 on that topic; otherwise 1/2 on each model's valid code (so 1/2 in all when only one
@@ -138,33 +109,59 @@ def topic_weights(codes):
     return {f"cap:{c}": 0.5 for c in (a, b) if c is not None}
 
 
-def load_ours(cfg, s, frames):
-    """Our articles, read only through the contract (Plan C): S2 tokens, S3 topics, S4 labels
-    (frames_all, the vote), S5 scores. Kept: scored articles that have labels."""
+FRAMES = sorted(FRAME_NAMES)        # column order of every frame table (as the prototype's labels.csv)
+
+
+def load_set(cfg, s, dataset):
+    """One dataset's labelled, scored articles, read only through the contract (Plans C, D):
+    S2 tokens and split, S3 topics (weights, D-025), S4 labels, S5 scores and axes.
+    news: the models' vote (s4_frames_llm's frames_all); cook: Cook's final labels (s4_gold's
+    final_frames) and each coder's (coder_1, coder_2). Kept: scored articles that have labels."""
     from common.models import topic_codes
     from steps.s2_preprocess import load_articles
     from steps.s3_topics import load_topics
-    from steps.s4_frames import load_frames_llm
-    from steps.s5_microframe import load_scores
+    from steps.s5_microframe import load_axis_table, load_scores
 
-    fr = {r["article_id"]: r for r in load_frames_llm()}
-    sc = load_scores()
-    keep = [i for i, a in enumerate(sc["article_ids"]) if a in fr]
+    sc = load_scores(dataset=dataset)
+    if dataset == "cook":
+        from steps.s4_frames import load_gold
+        gold = load_gold(dataset=dataset)
+        final = {r["article_id"]: r["final_frames"] for r in gold}
+        coder = {(r["article_id"], r["annotator"]): r["frames"] for r in gold}
+        labels = final
+    else:
+        from steps.s4_frames import load_frames_llm
+        labels = {r["article_id"]: r["frames_all"] for r in load_frames_llm(dataset=dataset)}
+    keep = [i for i, a in enumerate(sc["article_ids"]) if a in labels]
     ids = [sc["article_ids"][i] for i in keep]
-    unknown = sorted({f for a in ids for f in fr[a]["frames_all"]} - set(frames))
+    unknown = sorted({f for a in ids for f in labels[a]} - set(FRAMES))
     if unknown:
-        raise RuntimeError(f"s4_frames_llm has frames Cook's labels lack: {unknown}")
-    Y = np.array([[f in fr[a]["frames_all"] for f in frames] for a in ids], dtype=int)
-    arts = {a["article_id"]: a for a in load_articles()}
-    top = {r["article_id"]: r for r in load_topics()}
-    log.info("Ours: %d scored articles with labels (of %d scored, %d labelled)", len(ids), len(sc["article_ids"]),
-             len(fr))
-    return {"docs": pd.DataFrame({"doc_id": [arts[a]["url"] for a in ids], "article_id": ids,
-                                  "outlet": [arts[a]["outlet"] for a in ids]}),
-            "tokens": [arts[a]["tokens"] for a in ids], "Y": Y,
-            "B": np.asarray(sc["bias"][keep], dtype=np.float64),
-            "I": np.asarray(sc["intensity"][keep], dtype=np.float64),
-            "groups": [topic_weights(topic_codes(top[a])) if a in top else {} for a in ids]}
+        raise RuntimeError(f"{dataset}: unknown frame names {unknown}")
+    mat = lambda lab: np.array([[f in lab(a) for f in FRAMES] for a in ids], dtype=int)   # noqa: E731
+    arts = {a["article_id"]: a for a in load_articles(dataset=dataset)}
+    try:
+        top = {r["article_id"]: r for r in load_topics(dataset=dataset)}
+    except FileNotFoundError:
+        log.warning("%s has no s3_topics: no topic groups (the within-topic essence falls back)", dataset)
+        top = {}
+    axes = load_axis_table(dataset=dataset)
+    if list(axes["axis_id"]) != list(sc["axis_ids"]):
+        raise RuntimeError(f"{dataset}: s5_axes and the score matrix disagree")
+    out = {"dataset": dataset, "frames": FRAMES, "axes": axes, "ids": ids,
+           "docs": pd.DataFrame({"doc_id": [arts[a]["url"] for a in ids], "article_id": ids,
+                                 "outlet": [arts[a]["outlet"] for a in ids]}),
+           "tokens": [arts[a]["tokens"] for a in ids],
+           "split": np.array([arts[a]["split"] for a in ids], dtype=object),
+           "Y": mat(lambda a: labels[a]),
+           "B": np.asarray(sc["bias"][keep], dtype=np.float64),
+           "I": np.asarray(sc["intensity"][keep], dtype=np.float64),
+           "groups": [topic_weights(topic_codes(top[a])) if a in top else {} for a in ids]}
+    if dataset == "cook":
+        out["c1"] = mat(lambda a: coder.get((a, "coder_1"), []))
+        out["c2"] = mat(lambda a: coder.get((a, "coder_2"), []))
+    log.info("%s: %d scored articles with labels (of %d scored, %d labelled)", dataset, len(ids),
+             len(sc["article_ids"]), len(labels))
+    return out
 
 
 def as_group_matrix(groups):
@@ -186,21 +183,8 @@ def group_matrix(weights, names):
     return G
 
 
-def cook_counts(cfg, docs, vocab):
-    """Article x vocabulary-word counts of the scored Cook articles (rows as docs.csv)."""
-    index = {w: i for i, w in enumerate(vocab)}
-    toks = {a["doc_id"]: a["tokens"] for a in read_jsonl_gz(cfg.step_dir("cook") / "articles.jsonl.gz")}
-    rows, cols, vals = [], [], []
-    for r, d in enumerate(docs["doc_id"]):
-        c = Counter(index[w] for w in toks[d] if w in index)
-        rows += [r] * len(c)
-        cols += list(c)
-        vals += list(c.values())
-    return sp.csr_matrix((np.array(vals, dtype=np.float64), (rows, cols)), shape=(len(docs), len(vocab)))
-
-
 def token_counts(tokens, vocab):
-    """Article x vocabulary-word counts from token lists (ours: s2_articles tokens, Plan C)."""
+    """Article x vocabulary-word counts from token lists (s2_articles tokens; Plans C, D)."""
     index = {w: i for i, w in enumerate(vocab)}
     rows, cols, vals = [], [], []
     for r, toks in enumerate(tokens):
@@ -402,9 +386,10 @@ def evaluate(Y, S, P, rng, n_boot):
 def run_design(design, Xc, Xo, C, O, s, seed, scores_only=False):
     """(Y_test, scores, present) of one design for one feature set (Xc: Cook rows, Xo: ours)."""
     from sklearn.model_selection import KFold
-    Gc, Go = np.asarray(C["groups"]), (np.asarray(O["groups"]) if O is not None else None)
+    Gc = np.asarray(C["groups"]) if C is not None else None
+    Go = np.asarray(O["groups"]) if O is not None else None
     if design == "A":
-        tr, te = np.isin(C["split"], ["train", "dev"]), C["split"] == "test"
+        tr, te = np.isin(C["split"], ["train", "valid", "dev"]), C["split"] == "test"
         Ytr, Yte, Xtr, Xte, Gtr = C["Y"][tr], C["Y"][te], Xc[tr], Xc[te], Gc[tr]
     elif design == "C":
         Ytr, Yte, Xtr, Xte, Gtr = C["Y"], O["Y"], Xc, Xo, Gc
@@ -424,17 +409,6 @@ def run_design(design, Xc, Xo, C, O, s, seed, scores_only=False):
     m, cut, _ = fit_full(Xtr, Ytr, s, seed, Gtr)
     S = m.score(Xte)
     return Yte, S, present(S, cut)
-
-
-def designs_available(C, O, s):
-    out = []
-    for d in s["designs"]:
-        if d == "A" and not (C["split"] == "test").any():
-            continue
-        if d in ("B", "C") and O is None:
-            continue
-        out.append(d)
-    return out
 
 
 # -------------------------------------------------------------------------- describe ----
@@ -501,6 +475,10 @@ def describe(X, Y, groups, s, rng):
     d = cohens_d(X, Y)
     wd, used = within_topic_d(X, Y, groups, s["min_group_side"])
     n = len(Y)
+    if not s["bootstrap"] and not s["permutations"]:       # news (Plan D): d and within-topic d only
+        nan = np.full_like(d, np.nan)
+        return {"d": d, "d_low": nan, "d_high": nan, "top_share": nan, "within_topic_d": wd, "p": nan, "q": nan,
+                "groups_used": used}
     boots = np.empty((s["bootstrap"],) + d.shape)
     for b in range(s["bootstrap"]):
         i = rng.integers(0, n, n)
@@ -528,6 +506,8 @@ def word_drivers(F, S, Y, k, axis, sign, n_words):
     n = np.asarray(F.sum(axis=1)).ravel()
     P = sp.diags(1.0 / n) @ F
     y = Y[:, k].astype(bool)
+    if not y.any() or y.all():                    # a frame no article (or every article) uses
+        return []
     diff = np.asarray(P[y].mean(axis=0)).ravel() - np.asarray(P[~y].mean(axis=0)).ravel()
     contrib = S[:, axis] * diff
     order = np.argsort(-sign * contrib)[:n_words]
@@ -666,61 +646,43 @@ def coder_comparison(Y, P, c1, c2, frames):
     return rows
 
 
-def run_frames(cfg, W=None):
-    """Returns the evaluation table. `W` (unit word vectors, rows as the vocabulary) is for
-    tests; normally it comes from S5 (embed)'s cache."""
-    t0 = time.time()
-    s = settings(cfg)
-    rng = np.random.default_rng(s["seed"])
-    C = load_cook(cfg, s)
-    frames, axes = C["frames"], C["axes"]
-    O = load_ours(cfg, s, frames)
-    gnames = sorted({n for w in C["groups"] + O["groups"] for n in w})
-    C["groups"], O["groups"] = group_matrix(C["groups"], gnames), group_matrix(O["groups"], gnames)
-    out = cfg.step_dir("frames")
-    (out / "models").mkdir(exist_ok=True)
-    feat = (lambda D: D["B"]) if s["features"] == "bias" else (lambda D: np.hstack([D["B"], D["I"]]))
-    names = [f"bias:{a}" for a in axes["axis_id"]] + \
-        ([f"intensity:{a}" for a in axes["axis_id"]] if s["features"] == "bias_intensity" else [])
-    Xc, Xo = feat(C), feat(O)
-    designs = designs_available(C, O, s)
-    cols = {d: axis_columns(cfg, s, axes, d, Xc.shape[1]) for d in DESIGNS}
-    log.info("Cook: %d articles (coders' labels; %d test); ours: %d labelled articles (models' labels); "
-             "%d frames; %d features (%s); cut-offs: %s; essence: %s; designs %s", len(C["Y"]),
-             (C["split"] == "test").sum(), len(O["Y"]), len(frames), Xc.shape[1], s["features"], s["threshold"],
-             s["essence"], ", ".join(f"{d} ({len(cols[d])} features)" for d in designs))
-
+def _prep(cfg, s, sets, W=None):
+    """Group matrices over the union of the sets' topic groups, features, and word counts."""
+    gnames = sorted({n for D in sets for w in D["groups"] for n in w})
+    for D in sets:
+        D["groups"] = group_matrix(D["groups"], gnames)
+        D["X"] = D["B"] if s["features"] == "bias" else np.hstack([D["B"], D["I"]])
     from steps.s5_microframe import load_words
-    words = load_words()
+    words = load_words(dataset=sets[0]["dataset"])
     vocab = words["vocabulary"]
-    if words["axis_ids"] != list(axes["axis_id"]):
-        raise RuntimeError("s5_word_scores' axes differ from Cook's axes.csv; rerun 'python run.py cook'")
-    Fc, Fo = cook_counts(cfg, C["docs"], vocab), token_counts(O["tokens"], vocab)
+    if words["axis_ids"] != list(sets[0]["axes"]["axis_id"]):
+        raise RuntimeError("s5_word_scores' axes differ from s5_axes")
+    for D in sets:
+        D["F"] = token_counts(D["tokens"], vocab)
     if W is None:
         from steps.s5_microframe import load_vectors
         W = load_vectors(cfg, vocab)
-    W = np.asarray(W, dtype=np.float64)
-    feature_sets = {"topic_only": (C["groups"], O["groups"]),   # the same weights as the essence
-                    "mean_vector": (mean_vectors(W, Fc), mean_vectors(W, Fo))}
-    s_today = dict(s, essence="today")       # topic-only features have no within-topic difference
+    return words, np.asarray(W, dtype=np.float64)
 
-    # ---- evaluation: designs x feature sets
+
+def _evaluate_designs(cfg, s, designs, C, O, W, rng, cols, out):
+    """Designs x feature sets (axes, topic only, mean word vector) and the random-axis baseline."""
+    frames = FRAMES
+    s_today = dict(s, essence="today")       # topic-only features have no within-topic difference
+    feature_sets = {"topic_only": (C and C["groups"], O and O["groups"]),
+                    "mean_vector": (C and mean_vectors(W, C["F"]), O and mean_vectors(W, O["F"]))}
+    Xc, Xo = (C["X"] if C else None), (O["X"] if O else None)
     rows, summary, coder_rows = [], {}, []
     for d in designs:
-        for fs, (A, Bo) in [("axes", (Xc[:, cols[d]], Xo[:, cols[d]]))] + list(feature_sets.items()):
+        for fs, (A, Bo) in [("axes", (Xc[:, cols[d]] if C else None, Xo[:, cols[d]] if O else None))] + \
+                list(feature_sets.items()):
             Y, S, P = run_design(d, A, Bo, C, O, s_today if fs == "topic_only" else s, s["seed"])
-            if d == "A" and fs == "axes":
-                from steps.s4_frames import coder_labels
-                dfile = cfg.path(s["dataset_file"])
+            if d == "A" and fs == "axes" and "c1" in C:
                 te = C["split"] == "test"
-                try:
-                    c1, c2, _ = coder_labels(dfile, list(C["docs"]["doc_id"]), frames)
-                    coder_rows = coder_comparison(Y, P, c1[te], c2[te], frames)
-                    a = coder_rows[-1]
-                    log.info("Design A against the coders: final %.3f, coder 1 %.3f, coder 2 %.3f (coders with "
-                             "each other %.3f)", a["f1_final"], a["f1_coder1"], a["f1_coder2"], a["coder1_vs_coder2"])
-                except (KeyError, FileNotFoundError, ValueError) as e:
-                    log.warning("No comparison with the individual coders (%s)", e)
+                coder_rows = coder_comparison(Y, P, C["c1"][te], C["c2"][te], frames)
+                a = coder_rows[-1]
+                log.info("Design A against the coders: final %.3f, coder 1 %.3f, coder 2 %.3f (coders with "
+                         "each other %.3f)", a["f1_final"], a["f1_coder1"], a["f1_coder2"], a["coder1_vs_coder2"])
             for k, r in enumerate(evaluate(Y, S, P, rng, s["eval_bootstrap"])):
                 rows.append({"design": d, "design_name": DESIGNS[d], "feature_set": fs,
                              "frame": frames[k] if k < len(frames) else "ALL", **r})
@@ -733,26 +695,26 @@ def run_frames(cfg, W=None):
     if coder_rows:
         pd.DataFrame(coder_rows).round(4).to_csv(out / "coders.csv", index=False, encoding="utf-8-sig")
 
-    # ---- random word-pair axes, scored the same way (mean AUC only)
-    rnd_rows = []
-    t1 = time.time()
+    rnd_rows, t1 = [], time.time()
     n_axes = {d: len(cols[d]) // (2 if s["features"] == "bias_intensity" else 1) for d in designs}
     for d in designs:
-        Y, S, _ = run_design(d, Xc[:, cols[d]], Xo[:, cols[d]], C, O, s, s["seed"], scores_only=True)
+        Y, S, _ = run_design(d, Xc[:, cols[d]] if C else None, Xo[:, cols[d]] if O else None, C, O, s, s["seed"],
+                             scores_only=True)
         rnd_rows.append({"design": d, "set": "ours", "mean_auc": mean_auc(Y, S)})
     for r in range(s["random_sets"]):
         seed = s["seed"] + 1000 + r
         for d in designs:   # random axes: as many as the design's axis set
             n = n_axes[d]
-            Rc, Ro = random_pair_bias(W, Fc, n, seed), random_pair_bias(W, Fo, n, seed)
+            Rc = random_pair_bias(W, C["F"], n, seed) if C else None
+            Ro = random_pair_bias(W, O["F"], n, seed) if O else None
             if s["features"] == "bias_intensity":   # random axes have no intensity: double the bias set
-                Rc, Ro = (np.hstack([Rc, random_pair_bias(W, Fc, n, seed + 500)]),
-                          np.hstack([Ro, random_pair_bias(W, Fo, n, seed + 500)]))
+                Rc = np.hstack([Rc, random_pair_bias(W, C["F"], n, seed + 500)]) if C else None
+                Ro = np.hstack([Ro, random_pair_bias(W, O["F"], n, seed + 500)]) if O else None
             Y, S, _ = run_design(d, Rc, Ro, C, O, s, s["seed"], scores_only=True)
             rnd_rows.append({"design": d, "set": f"random_{r + 1:03d}", "mean_auc": mean_auc(Y, S)})
         if (r + 1) % 20 == 0:
             log.info("Random axis sets: %d/%d (%.1f min)", r + 1, s["random_sets"], (time.time() - t1) / 60)
-    rnd = pd.DataFrame(rnd_rows)
+    rnd = pd.DataFrame(rnd_rows, columns=["design", "set", "mean_auc"])
     rnd.round(4).to_csv(out / "random_axes.csv", index=False, encoding="utf-8-sig")
     rnd_summary = {}
     for d in designs:
@@ -764,99 +726,62 @@ def run_frames(cfg, W=None):
         if len(r):
             log.info("Design %s: our axes %.3f; random axes %.3f on average; ours above %.0f%% of them",
                      d, ours, r.mean(), 100 * (r < ours).mean())
+    return ev, summary, coder_rows, rnd_summary
 
-    # ---- learning curve (design A)
-    curve = []
-    if s["learning_curve"] and "A" in designs:
-        tr = np.flatnonzero(np.isin(C["split"], ["train", "dev"]))
-        te = C["split"] == "test"
-        for frac in s["curve_fractions"]:
-            for r in range(1 if frac >= 1 else s["curve_resamples"]):
-                sub = tr if frac >= 1 else rng.choice(tr, max(int(round(frac * len(tr))), 10), replace=False)
-                XA = Xc[:, cols["A"]]
-                m, cut, _ = fit_full(XA[sub], C["Y"][sub], s, s["seed"] + r, np.asarray(C["groups"])[sub])
-                S = m.score(XA[te])
-                curve.append({"share_of_training": frac, "training_articles": len(sub), "resample": r + 1,
-                              "mean_auc": mean_auc(C["Y"][te], S), "micro_f1": f1_score(present(S, cut), C["Y"][te])})
-        pd.DataFrame(curve).round(4).to_csv(out / "learning_curve.csv", index=False, encoding="utf-8-sig")
 
-    # ---- halves: Cook (coders) against ours (models)
-    halves = pd.DataFrame(compare_halves(Xc, C["Y"], Xo, O["Y"], s, rng))
-    halves.insert(0, "frame", frames)
-    halves.round(4).to_csv(out / "halves.csv", index=False, encoding="utf-8-sig")
-    for _, h in halves.iterrows():
-        log.info("Halves %-45s r = %5.2f [%5.2f, %5.2f] (Cook %d, ours %d%s)", h["frame"], h["d_correlation"],
-                 h["corr_low"], h["corr_high"], h["cook_articles"], h["ours_articles"], ", thin" if h["thin"] else "")
+def _final_model(s, kind, X, Y, G, src, cidx, names, out):
+    m, cut, S_oof = fit_full(X, Y, s, s["seed"], G)
+    k_used = None if np.isnan(m.k) else round(float(m.k), 3)
+    np.savez(out / "models" / f"{kind}.npz", mu=m.mu, sd=m.sd, essence=m.E, precision=m.precision,
+             weights=m.W, ok=m.ok, cutoff=cut, share=Y.mean(0), train_scores=S_oof, train_labels=Y,
+             blend_weight=m.lam)
+    log.info("Final model %s: %d articles, %d features, essence %s%s", kind, len(Y), X.shape[1], s["essence"],
+             "" if k_used is None else f" (k = {k_used:.2f})")
+    meta = {"labels": src, "articles": int(len(Y)), "frames": FRAMES, "features": [names[j] for j in cidx],
+            "essence": s["essence"], "blend_k": k_used,
+            "blend_weight": dict(zip(FRAMES, np.round(m.lam, 4).tolist())),
+            "threshold": s["threshold"], "cutoff": dict(zip(FRAMES, np.round(cut, 6).tolist())),
+            "share": dict(zip(FRAMES, Y.mean(0).round(4).tolist())),
+            "frames_without_essence": [f for f, o in zip(FRAMES, m.ok) if not o],
+            "score": "((x - mu) / sd) . weights[frame]; present when >= cutoff[frame]"}
+    (out / "models" / f"{kind}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+    return m, k_used
 
-    # ---- final models: ours (models' labels, B's axes) for step 9, cook_coders (A's axes) as the
-    # check; pooled only on request
-    Xp, Yp = np.vstack([Xc, Xo]), np.vstack([C["Y"], O["Y"]])
-    Gp = np.concatenate([np.asarray(C["groups"]), np.asarray(O["groups"])])
-    spec = {"ours": (Xo[:, cols["B"]], O["Y"], np.asarray(O["groups"]), "ours (language models)", cols["B"]),
-            "cook_coders": (Xc[:, cols["A"]], C["Y"], np.asarray(C["groups"]), "Cook (coders)", cols["A"]),
-            "pooled": (Xp, Yp, Gp, "Cook (coders) + ours (models)", np.arange(Xc.shape[1]))}
-    models, model_cols, k_used = {}, {}, {}
-    for kind in s["final_models"]:
-        X, Y, G, src, cidx = spec[kind]
-        m, cut, S_oof = fit_full(X, Y, s, s["seed"], G)
-        models[kind], model_cols[kind] = m, cidx
-        k_used[kind] = None if np.isnan(m.k) else round(float(m.k), 3)
-        np.savez(out / "models" / f"{kind}.npz", mu=m.mu, sd=m.sd, essence=m.E, precision=m.precision,
-                 weights=m.W, ok=m.ok, cutoff=cut, share=Y.mean(0), train_scores=S_oof, train_labels=Y,
-                 blend_weight=m.lam)
-        log.info("Final model %s: %d articles, %d features, essence %s%s", kind, len(Y), X.shape[1], s["essence"],
-                 "" if k_used[kind] is None else f" (k = {k_used[kind]:.2f})")
 
-        meta = {"labels": src, "articles": int(len(Y)), "frames": frames, "features": [names[j] for j in cidx],
-                "essence": s["essence"], "blend_k": k_used[kind],
-                "blend_weight": dict(zip(frames, np.round(m.lam, 4).tolist())),
-                "threshold": s["threshold"], "cutoff": dict(zip(frames, np.round(cut, 6).tolist())),
-                "share": dict(zip(frames, Y.mean(0).round(4).tolist())),
-                "frames_without_essence": [f for f, o in zip(frames, m.ok) if not o],
-                "score": "((x - mu) / sd) . weights[frame]; present when >= cutoff[frame]"}
-        (out / "models" / f"{kind}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
-
-    # ---- each frame's strongest axes in the first final model, by the essence alone (decided 23 Nov:
-    # the essence describes a frame; the detection weights only serve to separate articles)
-    first = s["final_models"][0]
-    m, cidx = models[first], model_cols[first]
-    top = essence_top(m.E, m.ok, [names[j] for j in cidx], axes, frames, s["explain_top"], reviewed_axes(cfg, s))
-    top.to_csv(out / f"frame_essence_top{s['explain_top']}.csv", index=False, encoding="utf-8-sig")
-    log.info("Top %d axes per frame (by essence): %.0f%% reviewed", s["explain_top"],
-             100 * top["reviewed"].mean() if len(top) else 0)
-
-    # ---- describe (Cook, coders' labels, as in S6 (frames)) + ours, pooled and the detection weights
+def _profiles(cfg, s, D, model, cidx, words, rng, out, full):
+    """frame_profiles.csv and frame_words.csv for one dataset; with full (cook: the coders'
+    labels), bootstrap intervals, top-k share, permutation q values and the hand check
+    profile_check.csv; without (news: 10,000s of articles), d and within-topic d only."""
+    frames, axes = FRAMES, D["axes"]
+    s_d = s if full else dict(s, bootstrap=0, permutations=0)
     prof, desc = [], {}
-    nb = C["B"].shape[1]
-    for score, Xs, Xs_o in (("bias", C["B"], O["B"]), ("intensity", C["I"], O["I"])):
-        R = describe(Xs, C["Y"], C["groups"], s, rng)
+    nb = D["B"].shape[1]
+    wpos = {int(c): i for i, c in enumerate(cidx)}
+    for score, Xs in (("bias", D["B"]), ("intensity", D["I"])):
+        R = describe(Xs, D["Y"], D["groups"], s_d, rng)
         desc[score] = R
-        d_o, d_p = cohens_d(Xs_o, O["Y"]), cohens_d(np.vstack([Xs, Xs_o]), Yp)
         off = 0 if score == "bias" else nb
         has_w = score == "bias" or s["features"] == "bias_intensity"
-        wpos = {int(c): i for i, c in enumerate(model_cols[first])}
         for k, f in enumerate(frames):
             for j, a in axes.iterrows():
                 prof.append({"frame": f, "score": score, "axis_id": a["axis_id"], "left": a["left"],
                              "right": a["right"], "d": round(float(R["d"][k, j]), 4),
-                             "d_low": round(float(R["d_low"][k, j]), 4), "d_high": round(float(R["d_high"][k, j]), 4),
-                             "within_topic_d": None if np.isnan(R["within_topic_d"][k, j])
-                             else round(float(R["within_topic_d"][k, j]), 4),
+                             "d_low": _r(R["d_low"][k, j], 4), "d_high": _r(R["d_high"][k, j], 4),
+                             "within_topic_d": _r(R["within_topic_d"][k, j], 4),
                              "groups_used": int(R["groups_used"][k]),
-                             f"top{s['top_k']}_share": round(float(R["top_share"][k, j]), 3),
-                             "p": round(float(R["p"][k, j]), 5), "q": round(float(R["q"][k, j]), 5),
-                             "d_ours": round(float(d_o[k, j]), 4), "d_pooled": round(float(d_p[k, j]), 4),
-                             "weight_final": round(float(models[first].W[k, wpos[off + j]]), 5)
-                             if has_w and (off + j) in wpos else None})
+                             f"top{s['top_k']}_share": _r(R["top_share"][k, j], 3),
+                             "p": _r(R["p"][k, j], 5), "q": _r(R["q"][k, j], 5),
+                             "weight_final": round(float(model.W[k, wpos[off + j]]), 5)
+                             if model is not None and has_w and (off + j) in wpos else None})
     pdf = pd.DataFrame(prof)
     pdf["abs_d"] = pdf["d"].abs()
     pdf.sort_values(["frame", "score", "abs_d"], ascending=[True, True, False]).drop(columns="abs_d") \
         .to_csv(out / "frame_profiles.csv", index=False, encoding="utf-8-sig")
 
-    # ---- words behind each frame's strongest bias axes, and the hand check (Cook, as in S6 (frames))
     Sw = np.asarray(words["word_scores"], dtype=np.float64)
+    vocab = words["vocabulary"]
     db = desc["bias"]
-    words, check = [], []
+    wrows, check = [], []
     for k, f in enumerate(frames):
         order = np.argsort(-np.abs(db["d"][k]))
         strong = set(order[:s["strongest_axes_for_words"]].tolist())
@@ -864,11 +789,11 @@ def run_frames(cfg, W=None):
         neg = [j for j in np.argsort(db["d"][k]) if db["d"][k, j] < 0][:s["check_per_pole"]]
         for j in sorted(strong | set(pos) | set(neg)):
             sign = 1 if db["d"][k, j] > 0 else -1
-            ws = word_drivers(Fc, Sw, C["Y"], k, j, sign, s["words_per_axis"])
+            ws = word_drivers(D["F"], Sw, D["Y"], k, j, sign, s["words_per_axis"])
             text = " ".join(vocab[w] for w, _ in ws)
             if j in strong:
                 for rank, (w, c) in enumerate(ws, 1):
-                    words.append({"frame": f, "axis_id": axes.at[j, "axis_id"],
+                    wrows.append({"frame": f, "axis_id": axes.at[j, "axis_id"],
                                   "toward": axes.at[j, "right" if sign > 0 else "left"], "rank": rank,
                                   "word": vocab[w], "contribution": round(c, 7)})
             for pole, lst in (("right", pos), ("left", neg)):
@@ -876,32 +801,146 @@ def run_frames(cfg, W=None):
                     check.append({"frame": f, "toward_pole": axes.at[j, pole], "rank": lst.index(j) + 1,
                                   "axis_id": axes.at[j, "axis_id"], "left": axes.at[j, "left"],
                                   "right": axes.at[j, "right"], "d": round(float(db["d"][k, j]), 3),
-                                  "within_topic_d": None if np.isnan(db["within_topic_d"][k, j])
-                                  else round(float(db["within_topic_d"][k, j]), 3),
-                                  f"top{s['top_k']}_share": round(float(db["top_share"][k, j]), 2),
-                                  "q": round(float(db["q"][k, j]), 4), "words": text,
-                                  "makes_sense": "", "note": ""})
-    pd.DataFrame(words).to_csv(out / "frame_words.csv", index=False, encoding="utf-8-sig")
-    chk = pd.DataFrame(check)
-    chk["_pole"] = chk["d"] < 0
-    chk = chk.sort_values(["frame", "_pole", "rank"]).drop(columns="_pole")
-    cfile = out / "profile_check.csv"
-    if cfile.exists():
-        old = pd.read_csv(cfile, dtype=str, keep_default_na=False, encoding="utf-8-sig")
-        if "makes_sense" in old.columns and (old["makes_sense"].str.strip() != "").any():
-            cfile = out / "profile_check_new.csv"
-            log.info("profile_check.csv holds your marks; kept, the new one is profile_check_new.csv")
-    chk.to_csv(cfile, index=False, encoding="utf-8-sig")
+                                  "within_topic_d": _r(db["within_topic_d"][k, j], 3),
+                                  f"top{s['top_k']}_share": _r(db["top_share"][k, j], 2),
+                                  "q": _r(db["q"][k, j], 4), "words": text, "makes_sense": "", "note": ""})
+    pd.DataFrame(wrows).to_csv(out / "frame_words.csv", index=False, encoding="utf-8-sig")
+    if full:
+        chk = pd.DataFrame(check)
+        chk["_pole"] = chk["d"] < 0
+        chk = chk.sort_values(["frame", "_pole", "rank"]).drop(columns="_pole")
+        cfile = out / "profile_check.csv"
+        if cfile.exists():
+            old = pd.read_csv(cfile, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+            if "makes_sense" in old.columns and (old["makes_sense"].str.strip() != "").any():
+                cfile = out / "profile_check_new.csv"
+                log.info("profile_check.csv holds your marks; kept, the new one is profile_check_new.csv")
+        chk.to_csv(cfile, index=False, encoding="utf-8-sig")
+    return desc
 
-    info = {"cook_articles": int(len(C["Y"])), "ours_articles": int(len(O["Y"])), "frames": frames,
-            "features": s["features"], "settings": s, "designs": {d: DESIGNS[d] for d in designs},
-            "features_per_design": {d: int(len(cols[d])) for d in designs}, "blend_k": k_used,
-            "coders": coder_rows[-1] if coder_rows else None,
+
+def _r(x, n):
+    return None if x is None or np.isnan(x) else round(float(x), n)
+
+
+def run_frames(cfg, W=None):
+    """S6 on the run's dataset (Plan D). news: design B, the `ours` model, profiles of our articles;
+    cook: design A, the coders comparison, the learning curve, the `cook_coders` model, profiles
+    of Cook's articles and the hand check. Design C, the halves comparison and the pooled model
+    need both datasets: run_compare. Returns the evaluation table. `W` (unit word vectors, rows as
+    the vocabulary) is for tests; normally it comes from S5's cache."""
+    t0 = time.time()
+    s = settings(cfg)
+    rng = np.random.default_rng(s["seed"])
+    dataset = cfg.dataset
+    D = load_set(cfg, s, dataset)
+    words, W = _prep(cfg, s, [D], W)
+    axes = D["axes"]
+    out = cfg.step_dir("frames")
+    (out / "models").mkdir(exist_ok=True)
+    names = [f"bias:{a}" for a in axes["axis_id"]] + \
+        ([f"intensity:{a}" for a in axes["axis_id"]] if s["features"] == "bias_intensity" else [])
+    own = {"news": "B", "cook": "A"}[dataset]
+    designs = [d for d in s["designs"] if d == own]
+    if own == "A" and not (D["split"] == "test").any():
+        log.warning("Cook's official split not found: design A is skipped")
+        designs = []
+    cols = {d: axis_columns(cfg, s, axes, d, D["X"].shape[1]) for d in DESIGNS}
+    C, O = (D, None) if dataset == "cook" else (None, D)
+    log.info("%s: %d articles (%s); %d frames; %d features (%s); cut-offs: %s; essence: %s; designs %s",
+             dataset, len(D["Y"]), "coders' labels" if dataset == "cook" else "models' labels", len(FRAMES),
+             D["X"].shape[1], s["features"], s["threshold"], s["essence"],
+             ", ".join(f"{d} ({len(cols[d])} features)" for d in designs) or "none")
+    ev, summary, coder_rows, rnd_summary = _evaluate_designs(cfg, s, designs, C, O, W, rng, cols, out)
+
+    curve = []
+    if s["learning_curve"] and "A" in designs:
+        tr = np.flatnonzero(np.isin(D["split"], ["train", "valid"]))
+        te = D["split"] == "test"
+        XA = D["X"][:, cols["A"]]
+        for frac in s["curve_fractions"]:
+            for r in range(1 if frac >= 1 else s["curve_resamples"]):
+                sub = tr if frac >= 1 else rng.choice(tr, max(int(round(frac * len(tr))), 10), replace=False)
+                m, cut, _ = fit_full(XA[sub], D["Y"][sub], s, s["seed"] + r, D["groups"][sub])
+                S = m.score(XA[te])
+                curve.append({"share_of_training": frac, "training_articles": len(sub), "resample": r + 1,
+                              "mean_auc": mean_auc(D["Y"][te], S), "micro_f1": f1_score(present(S, cut), D["Y"][te])})
+        pd.DataFrame(curve).round(4).to_csv(out / "learning_curve.csv", index=False, encoding="utf-8-sig")
+
+    kind = {"news": "ours", "cook": "cook_coders"}[dataset]
+    model, cidx, k_used = None, cols[own], None
+    if kind in s["final_models"]:
+        src = "ours (language models)" if dataset == "news" else "Cook (coders)"
+        model, k_used = _final_model(s, kind, D["X"][:, cidx], D["Y"], D["groups"], src, cidx, names, out)
+        top = essence_top(model.E, model.ok, [names[j] for j in cidx], axes, FRAMES, s["explain_top"],
+                          reviewed_axes(cfg, s))
+        top.to_csv(out / f"frame_essence_top{s['explain_top']}.csv", index=False, encoding="utf-8-sig")
+        log.info("Top %d axes per frame (by essence): %.0f%% reviewed", s["explain_top"],
+                 100 * top["reviewed"].mean() if len(top) else 0)
+
+    desc = _profiles(cfg, s, D, model, cidx, words, rng, out, full=dataset == "cook")
+    info = {"dataset": dataset, "articles": int(len(D["Y"])), "frames": FRAMES, "features": s["features"],
+            "settings": s, "designs": {d: DESIGNS[d] for d in designs},
+            "features_per_design": {d: int(len(cols[d])) for d in designs}, "final_model": kind if model else None,
+            "blend_k": k_used, "coders": coder_rows[-1] if coder_rows else None,
             "evaluation": summary, "random_axes": rnd_summary,
-            "halves": halves.set_index("frame")[["d_correlation", "thin"]].round(3).to_dict("index"),
-            "significant_axes_q05": {sc: {f: int((desc[sc]["q"][k] < 0.05).sum()) for k, f in enumerate(frames)}
-                                     for sc in desc},
+            "significant_axes_q05": {sc: {f: int(np.nansum(desc[sc]["q"][k] < 0.05)) for k, f in enumerate(FRAMES)}
+                                     for sc in desc} if dataset == "cook" else None,
             "minutes": round((time.time() - t0) / 60, 1)}
     (out / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
-    log.info("Saved S6 (frames) to %s (%.1f min)", out, (time.time() - t0) / 60)
+    log.info("Saved S6 (frames, %s) to %s (%.1f min)", dataset, out, (time.time() - t0) / 60)
+    return ev
+
+
+def run_compare(cfg, W=None):
+    """Across datasets (Plan D), after both runs: design C (all Cook -> our articles), the halves
+    comparison (each frame's d from Cook's coders against ours from the models), d per dataset and
+    pooled per frame and axis, and the pooled model when final_models asks for it. Writes to
+    output/news/s6/compare/."""
+    t0 = time.time()
+    s = settings(cfg)
+    rng = np.random.default_rng(s["seed"])
+    C, O = load_set(cfg, s, "cook"), load_set(cfg, s, "news")
+    if list(C["axes"]["axis_id"]) != list(O["axes"]["axis_id"]):
+        raise RuntimeError("cook and news were scored on different axes; rerun cook's S5")
+    words, W = _prep(cfg, s, [C, O], W)
+    axes = O["axes"]
+    out = cfg.step_dir("frames", dataset="news") / "compare"
+    (out / "models").mkdir(parents=True, exist_ok=True)
+    names = [f"bias:{a}" for a in axes["axis_id"]] + \
+        ([f"intensity:{a}" for a in axes["axis_id"]] if s["features"] == "bias_intensity" else [])
+    designs = [d for d in s["designs"] if d == "C"]
+    cols = {d: axis_columns(cfg, s, axes, d, O["X"].shape[1]) for d in DESIGNS}
+    ev, summary, _, rnd_summary = _evaluate_designs(cfg, s, designs, C, O, W, rng, cols, out)
+
+    halves = pd.DataFrame(compare_halves(C["X"], C["Y"], O["X"], O["Y"], s, rng))
+    halves.insert(0, "frame", FRAMES)
+    halves.round(4).to_csv(out / "halves.csv", index=False, encoding="utf-8-sig")
+    for _, h in halves.iterrows():
+        log.info("Halves %-45s r = %5.2f [%5.2f, %5.2f] (Cook %d, ours %d%s)", h["frame"], h["d_correlation"],
+                 h["corr_low"], h["corr_high"], h["cook_articles"], h["ours_articles"], ", thin" if h["thin"] else "")
+
+    rows = []
+    for score in ("bias", "intensity"):
+        dc, do = cohens_d(C[score[0].upper()], C["Y"]), cohens_d(O[score[0].upper()], O["Y"])
+        dp = cohens_d(np.vstack([C[score[0].upper()], O[score[0].upper()]]), np.vstack([C["Y"], O["Y"]]))
+        for k, f in enumerate(FRAMES):
+            for j, a in axes.iterrows():
+                rows.append({"frame": f, "score": score, "axis_id": a["axis_id"], "left": a["left"], "right": a["right"],
+                             "d_cook": round(float(dc[k, j]), 4), "d_news": round(float(do[k, j]), 4),
+                             "d_pooled": round(float(dp[k, j]), 4)})
+    pd.DataFrame(rows).to_csv(out / "frame_d_by_dataset.csv", index=False, encoding="utf-8-sig")
+
+    k_used = None
+    if "pooled" in s["final_models"]:
+        Xp, Yp = np.vstack([C["X"], O["X"]]), np.vstack([C["Y"], O["Y"]])
+        Gp = np.vstack([C["groups"], O["groups"]])
+        _, k_used = _final_model(s, "pooled", Xp, Yp, Gp, "Cook (coders) + ours (models)",
+                                 np.arange(Xp.shape[1]), names, out)
+    info = {"cook_articles": int(len(C["Y"])), "news_articles": int(len(O["Y"])), "frames": FRAMES,
+            "designs": {d: DESIGNS[d] for d in designs}, "evaluation": summary, "random_axes": rnd_summary,
+            "halves": halves.set_index("frame")[["d_correlation", "thin"]].round(3).to_dict("index"),
+            "pooled_blend_k": k_used, "minutes": round((time.time() - t0) / 60, 1)}
+    (out / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    log.info("Saved S6 (compare) to %s (%.1f min)", out, (time.time() - t0) / 60)
     return ev

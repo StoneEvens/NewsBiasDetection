@@ -13,7 +13,7 @@
 - analysis_value：null（暫不使用）。
 代碼 0 不是 CAP 類別，是另加的「無政策議題／其他」。
 
-另寫 output/s3/topics.csv 給 S4（llm_labels）分組統計用：set=ours、doc_id（網址）、outlet、
+另寫 output/<dataset>/s3/topics.csv 給 S4（llm_labels）分組統計用：set=ours、doc_id（網址）、outlet、
 topic（cap_code）、group（cap_label，null 時為 other）。
 契約檢查（s3_topics 與 check_against_s2）沒過就不寫檔；檔案已存在時不覆蓋（內容有改請升
 cap.deliver_version）。

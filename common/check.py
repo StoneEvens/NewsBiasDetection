@@ -42,13 +42,16 @@ def main(argv=None) -> int:
     p.add_argument("contract", choices=sorted(CONTRACTS))
     p.add_argument("path", type=Path)
     p.add_argument("--s2", type=Path, help="s2_articles 檔，用來檢查 article_id 一一對應")
+    p.add_argument("--dataset", choices=["news", "cook"], default=None,
+                   help="資料集；cook 不檢查媒體與 70/20/10 比例（Plan D）。預設：從路徑的 <資料集>/ 判斷，否則 news")
     a = p.parse_args(argv)
 
+    dataset = a.dataset or next((d for d in ("cook", "news") if d in a.path.resolve().parts), "news")
     rows = load(a.path)
-    errs = validate(a.contract, rows)
+    errs = validate(a.contract, rows, dataset)
     if a.s2:
         errs += check_against_s2(rows, read_jsonl(a.s2))
-    print(f"{a.path.name}：{len(rows)} 列，契約 {a.contract}")
+    print(f"{a.path.name}：{len(rows)} 列，契約 {a.contract}（資料集 {dataset}）")
     if errs:
         print("未通過：")
         for e in errs:

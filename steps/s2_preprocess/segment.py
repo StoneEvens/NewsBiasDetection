@@ -20,7 +20,7 @@ Settings (config.yaml, section segmentation): backend (ckip | whitespace, the la
 tests), model (bert-base | albert-base | albert-tiny), device (GPU index, -1 = CPU),
 batch_size, include_title, chunk_size, examples_per_outlet.
 
-Output (output/s2/segment/):
+Output (output/<dataset>/s2/segment/):
     articles.jsonl.gz   doc_id, outlet, month, tokens (the word list). Input for S5 (embed)
     cache/              stored CKIP output with fingerprints
     summary.csv         per outlet: articles, words, distinct words, words per article,
@@ -142,7 +142,7 @@ def compact_cache(cache_dir, cache):
 # ------------------------------------------------------------------------------- step ----
 def segment_cached(texts, scfg, cache_dir, segmenter=None):
     """Segment texts with CKIP, using and extending the cache in cache_dir.
-    Returns (fingerprints, cache, number reused, number segmented now). Also used by S4 (cook)."""
+    Returns (fingerprints, cache, number reused, number segmented now). Also used for the cook dataset (Plan D)."""
     chunk = int(scfg.get("chunk_size", 500))
     model = model_id(scfg)
     cache_dir.mkdir(parents=True, exist_ok=True)

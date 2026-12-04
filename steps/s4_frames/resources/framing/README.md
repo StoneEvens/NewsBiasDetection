@@ -18,4 +18,4 @@ into `data/cook_collection/framing_articles.sqlite` (never committed: the text i
 current database was copied from the old program's fetch (October 2026): 275 usable articles,
 3 too short, 75 failed.
 
-`outlets.tsv` gives each link's outlet name. S4 (cook) (`python run.py cook`) scores the articles.
+`outlets.tsv` gives each link's outlet name. The cook dataset (`python run.py all --dataset cook`, Plan D) runs them through S1 to S6.

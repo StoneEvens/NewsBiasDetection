@@ -12,7 +12,7 @@ model's entry says backend: lmstudio (its native API, thinking off; the local ru
     gemma-4-31B-it    QAT w4a16, thinking off (chat_template_kwargs enable_thinking false)
 Answers must be JSON {"labels": ["<code>"]}; the last such object in the answer is used.
 
-Output (output/s3/cap/): labels_<key>.jsonl per model, one line per article
+Output (output/<dataset>/s3/cap/): labels_<key>.jsonl per model, one line per article
     {"article_id", "labels": [...], "valid": bool, "raw": "<answer>"}
 Lines are appended as answers arrive; a rerun asks only for articles not in the file.
 s3_topics is built from these files by deliver.py.
