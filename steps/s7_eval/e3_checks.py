@@ -1,4 +1,4 @@
-"""E3 nominal agreement for two independent sets of frame strengths."""
+"""E3 agreement for two independent sets of frame strengths."""
 import csv
 import json
 from collections import defaultdict
@@ -61,12 +61,8 @@ def _summary(counts):
     }
 
 
-def frame_agreement(rows):
-    """Pool article-frame pairs for overall alpha and compute each frame separately."""
-    counts = [[0, 0, 0, 0] for _ in FRAME_NAMES]
-    models = set()
+def _paired_strengths(rows, models):
     seen = set()
-    total = complete = exact = 0
     for total, row in enumerate(rows, 1):
         if not isinstance(row, dict) or not isinstance(row.get("article_id"), str) or not row["article_id"]:
             raise ValueError(f"第 {total} 筆缺少 article_id")
@@ -78,6 +74,7 @@ def frame_agreement(rows):
             raise ValueError(f"第 {total} 筆缺少 votes")
         votes = row["votes"]
         if votes is None:
+            yield None
             continue
         if not isinstance(votes, dict):
             raise ValueError(f"第 {total} 筆 votes 必須是物件或 null")
@@ -97,6 +94,18 @@ def frame_agreement(rows):
                 raise ValueError(f"第 {total} 筆 {model} 的框架強度須為 0–3 或 null")
             strengths.append(values)
         if len(strengths) != N_MODELS or any(None in values for values in strengths):
+            yield None
+            continue
+        yield strengths
+
+
+def frame_agreement(rows):
+    """Pool article-frame pairs for overall binary alpha and compute each frame separately."""
+    counts = [[0, 0, 0, 0] for _ in FRAME_NAMES]
+    models = set()
+    total = complete = exact = 0
+    for total, strengths in enumerate(_paired_strengths(rows, models), 1):
+        if strengths is None:
             continue
         complete += 1
         same = True
@@ -115,4 +124,59 @@ def frame_agreement(rows):
         "overall": _summary([sum(column) for column in zip(*counts)]),
         "per_frame": {frame: _summary(tally) for frame, tally in zip(FRAME_NAMES, counts)},
         "exact_set_agreement_rate": exact / complete if complete else None,
+    }
+
+
+def _strength_summary(counts):
+    levels = range(4)
+    row_totals = [sum(row) for row in counts]
+    column_totals = [sum(column) for column in zip(*counts)]
+    pooled = [row + column for row, column in zip(row_totals, column_totals)]
+    n = sum(row_totals)
+
+    # Midpoints of the pooled ordinal categories. Squared distances between
+    # midpoints reproduce Krippendorff's frequency-weighted ordinal distance.
+    midpoints = [sum(pooled[:i]) + pooled[i] / 2 for i in levels]
+    cells = [(i, j) for i in levels for j in levels]
+    observed_ordinal = sum(counts[i][j] * (midpoints[i] - midpoints[j]) ** 2 for i, j in cells)
+    expected_ordinal = sum(pooled[i] * pooled[j] * (midpoints[i] - midpoints[j]) ** 2 for i, j in cells)
+    observed_linear = sum(counts[i][j] * abs(i - j) for i, j in cells)
+    expected_linear = sum(row_totals[i] * column_totals[j] * abs(i - j) for i, j in cells)
+    gaps = [sum(counts[i][j] for i, j in cells if abs(i - j) == gap) for gap in levels]
+    return {
+        "n": n,
+        "ordinal_alpha": 1 - 2 * (2 * n - 1) * observed_ordinal / expected_ordinal if expected_ordinal else None,
+        "linear_weighted_kappa": 1 - n * observed_linear / expected_linear if expected_linear else None,
+        "exact_agreement_rate": gaps[0] / n if n else None,
+        "within_one_rate": (gaps[0] + gaps[1]) / n if n else None,
+        "absolute_gap_counts": gaps,
+        "score_pair_counts": counts,
+    }
+
+
+def frame_strength_agreement(rows):
+    """Compare original strengths using ordinal alpha and linearly weighted kappa."""
+    counts = [[[0] * 4 for _ in range(4)] for _ in FRAME_NAMES]
+    models = set()
+    total = complete = 0
+    for total, strengths in enumerate(_paired_strengths(rows, models), 1):
+        if strengths is None:
+            continue
+        complete += 1
+        for table, first, second in zip(counts, *strengths):
+            table[first][second] += 1
+
+    pooled = [[sum(table[i][j] for table in counts) for j in range(4)] for i in range(4)]
+    model_order = sorted(models)
+    return {
+        "total_articles": total,
+        "paired_articles": complete,
+        "excluded_articles": total - complete,
+        "models": model_order,
+        "score_levels": list(range(4)),
+        "matrix_rows": model_order[0] if complete else None,
+        "matrix_columns": model_order[1] if complete else None,
+        "kappa_weights": "linear",
+        "overall": _strength_summary(pooled),
+        "per_frame": {frame: _strength_summary(table) for frame, table in zip(FRAME_NAMES, counts)},
     }

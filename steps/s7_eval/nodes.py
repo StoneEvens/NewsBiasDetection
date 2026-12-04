@@ -54,28 +54,28 @@ def e2_topic_reliable(topics: list[dict], human_sample: list[dict] | None = None
     不使用已合併的 agree/cap_code 欄位代替兩模型標籤。
     human_sample 保留為可選的額外人工比較，不影響上述六個指標。
     """
-    from common.models import CAP_PREFIX, N_MODELS, topic_keys
     from steps.s7_eval.e2_checks import s3_eval
-    for line, row in enumerate(topics, 1):
-        if not isinstance(row, dict):
-            raise ValueError(f"第 {line} 筆必須是 object")
-        keys = [CAP_PREFIX + k for k in topic_keys(row)]   # cap_code_<模型鍵>，依 config（Plan C）
-        if len(keys) != N_MODELS:
-            raise ValueError(f"第 {line} 筆應有 {N_MODELS} 個 {CAP_PREFIX}<模型鍵> 欄位，實際為 {keys}")
-        for key in keys:
-            if row[key] is not None and type(row[key]) is not int:
-                raise ValueError(f"第 {line} 筆的 {key} 必須是整數或 null")
-    result = s3_eval(topics)
-    out = [Metric("E2", name, result[name],
-                  n=result["valid_count"] if name == "alpha" else result["total"],
-                  note=result["interpretation"] if name == "alpha" else
-                  "與 evaluation_v2 一致；共識率分母包含缺值文章；一致性不等於分類正確率")
-           for name in ("total", "valid_count", "missing_count", "consensus_count", "consensus_rate", "alpha")]
+    out = e2_metrics(s3_eval(topics))
     if human_sample:
         final = {t["article_id"]: t["cap_code"] for t in topics}
         hits = [final.get(h["article_id"]) == h["cap_code"] for h in human_sample]
         out.append(Metric("E2", "human_agreement", sum(hits) / len(hits), n=len(hits)))
     return out
+
+
+def e2_metrics(result) -> list[Metric]:
+    overall = [Metric("E2", name, result[name],
+                      n=result["valid_count"] if name == "alpha" else result["total"],
+                      note=result["interpretation"] if name == "alpha" else
+                      "與 evaluation_v2 一致；共識率分母包含缺值文章；一致性不等於分類正確率")
+               for name in ("total", "valid_count", "missing_count", "consensus_count", "consensus_rate", "alpha")]
+    return overall + [
+        Metric("E2", f"alpha_topic_{code}", topic["alpha"], n=topic["n"], note=topic["name"])
+        for code, topic in result["per_topic"].items()
+    ] + [
+        Metric("E2", f"agreement_rate_topic_{code}", topic["agreement_rate"], n=topic["n"], note=topic["name"])
+        for code, topic in result["per_topic"].items()
+    ]
 
 
 # ---------------------------------------------------------------- E3 框架標注可信（S4）
@@ -94,6 +94,16 @@ def e3_metrics(result) -> list[Metric]:
                note="nominal α，合併全部文章 × 框架配對"),
         *(Metric("E3", f"alpha_{frame}", values["alpha"], n=values["n"])
           for frame, values in result["per_frame"].items()),
+    ]
+
+
+def e3_strength_metrics(result) -> list[Metric]:
+    summaries = [("", result["overall"]),
+                 *[(f"_{frame}", summary) for frame, summary in result["per_frame"].items()]]
+    return [
+        Metric("E3", f"{method}{suffix}", summary[method], n=summary["n"])
+        for suffix, summary in summaries
+        for method in ("ordinal_alpha", "linear_weighted_kappa", "exact_agreement_rate", "within_one_rate")
     ]
 
 

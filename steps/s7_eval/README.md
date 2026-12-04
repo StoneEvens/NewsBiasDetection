@@ -16,18 +16,20 @@
 評估放在流程裡：每個負責人交付前自己跑對應節點，週一主會一起看結果再調整。
 節點函式的簽名與回傳格式（`Metric`）不要改；衡量方式由建幃在 `nodes.py` 內定案。
 
-## E2：與 evaluation_v2 輸出對齊
+## E2 整體與逐主題一致性
 
 ```bash
 python -m steps.s7_eval.run E2
-python -m steps.s7_eval.run E2 --input /path/to/topics.jsonl
+python -m steps.s7_eval.run E2 --input /path/to/topics.jsonl --output-dir output/s7
 ```
 
 省略 `--input` 時沿用 S3 的 `load_topics()` 讀最新交付檔。每篇都必須有兩個模型的 `cap_code_<模型鍵>`（鍵依 config，D-024；例如 `cap_code_gptoss`、`cap_code_gemma`），值為整數或 null。直接指定 JSONL 支援 UTF-8 BOM 與空白行，不需要 agree、cap_code 或 article_id。
 
 指標對齊 `evaluation_v2.eval_e2.s3_eval()`：total、valid_count、missing_count、consensus_count、consensus_rate、alpha。共識率分母是全部文章，α 只用兩模型皆非缺值的配對，保留不一致配對；空資料、無有效配對或標籤無變異時 α 為 null。舊 model_agreement 名稱改為 consensus_rate，不再直接信任上游合併的 agree 欄位。
 
-除了 runs/ 的 CSV，另產生 `<NBD_DATA>/s7/s7_e2_metrics_vN.jsonl` 與 `s7_e2_result_vN.json`，版本自動遞增。後者七個欄位（含 interpretation）與 evaluation_v2 完全相同；CSV 的 alpha 列 note 保存 interpretation。alpha 的參考區間僅供判讀，不當作自動通過門檻。
+逐主題以「選這一類／選其他類」計算二元 nominal α 及原始一致率，包含代碼 0「無政策議題／其他」。每個主題都用同一批雙模型皆有標籤的文章。原始一致率是雙方皆選該類或皆選其他類的篇數，除以有效配對篇數。有任一模型缺值的文章排除於逐主題指標。JSON 的 `per_topic` 記錄 `alpha`、`agreement_rate`、有效篇數、各模型選到的篇數、兩個模型都選到及僅一個選到的篇數。CSV 與指標 JSONL 的逐類指標為 `alpha_topic_<代碼>` 與 `agreement_rate_topic_<代碼>`。沒有有效配對時兩項都為 `null`，有效配對沒有標籤變異時 α 為 `null`。
+
+除了 `runs/` 的 CSV，另產生 `s7_e2_metrics_vN.jsonl` 與 `s7_e2_result_vN.json`，版本自動遞增。完整結果保留與 `evaluation_v2` 對齊的七個整體欄位。省略 `--output-dir` 時輸出至 `<NBD_DATA>/<資料集>/s7/`。α 的參考區間僅供判讀。
 
 公開函式的 human_sample 參數仍保留，若手動提供則額外計算 human_agreement，不影響對齊的六項指標；CLI 預設不提供人工資料。
 
@@ -37,6 +39,14 @@ python -m unittest steps.s7_eval.test_e2_native steps.s7_eval.test_e4_native -v
 ```
 
 ## E3 雙模型框架標註一致性
+
+```powershell
+python -m steps.s7_eval.run E3 --strength-agreement --input path/to/s4_frames_llm_v2.jsonl --output-dir output/s7
+```
+
+`--strength-agreement` 直接使用 GPT 與 Gemma 在 `votes` 裡的 0–3 分，逐框架及合併全部配對計算有序 Krippendorff’s α、線性加權 Cohen’s κ、完全同分比例與差最多一級比例。完整 JSON 附 4×4 計數矩陣，列與欄的模型鍵分別由 `matrix_rows` 和 `matrix_columns` 指定，順序都是 0、1、2、3。結果衡量合併前強度的一致性，使用加總門檻的 S4 人工效度另行驗證。
+
+省略旗標可重現歷史二元診斷。
 
 ```powershell
 python -m steps.s7_eval.run E3 --input path/to/s4_frames_llm_v2.jsonl --output-dir output/s7

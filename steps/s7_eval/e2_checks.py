@@ -1,48 +1,82 @@
-"""E2：主題分類一致性，獨立版本，計算與回傳格式沿用原 s3_eval。"""
+"""E2：主題分類的多類別與逐主題 nominal α。"""
+import json
 from collections import Counter
 
-from common.models import topic_codes
+from common.models import CAP_PREFIX, N_MODELS, topic_keys
+from common.paths import REPO_ROOT
+
+CAP_CATEGORIES = REPO_ROOT / "steps/s3_topics/resources/cap/categories.json"
+
+
+def _nominal_alpha(n, disagreements, label_counts):
+    if not n:
+        return None
+    n_labels = 2 * n
+    expected = (n_labels ** 2 - sum(count ** 2 for count in label_counts)) / (n_labels * (n_labels - 1))
+    return 1 - (disagreements / n) / expected if expected else None
+
+
+def _paired_counts(rows):
+    models = []
+    pairs = Counter()
+    for line, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"第 {line} 筆必須是 object")
+        keys = sorted(topic_keys(row))
+        if len(keys) != N_MODELS or (models and keys != models):
+            raise ValueError(f"第 {line} 筆必須使用相同的 {N_MODELS} 個模型欄位，實際為 {keys}")
+        models = keys
+        values = tuple(row[CAP_PREFIX + key] for key in keys)
+        if any(value is not None and type(value) is not int for value in values):
+            raise ValueError(f"第 {line} 筆模型標籤必須是整數或 null")
+        if None not in values:
+            pairs[values] += 1
+    return models, pairs
+
+
+def _per_topic(pairs, valid_count, models, counts):
+    categories = json.loads(CAP_CATEGORIES.read_text(encoding="utf-8"))["categories"]
+    names = {int(category["name"]): category["definition"].split("：")[0].split(" ")[0].split("（")[0]
+             for category in categories}
+    first_counts, second_counts = Counter(), Counter()
+    for (first, second), count in pairs.items():
+        first_counts[first] += count
+        second_counts[second] += count
+    result = {}
+    for code in sorted(names.keys() | counts.keys()):
+        both = pairs[code, code]
+        first_only = first_counts[code] - both
+        second_only = second_counts[code] - both
+        one_selected = first_only + second_only
+        positives = counts[code]
+        result[str(code)] = {
+            "name": names.get(code, str(code)),
+            "alpha": _nominal_alpha(valid_count, one_selected,
+                                   (positives, 2 * valid_count - positives)),
+            "agreement_rate": (valid_count - one_selected) / valid_count if valid_count else None,
+            "n": valid_count,
+            "selected_by": dict(zip(models, (first_counts[code], second_counts[code]))),
+            "both_selected": both,
+            "one_selected": one_selected,
+        }
+    return result
 
 
 def s3_eval(s3_topics_v1):
     """輸入：已讀取的 S3 資料，格式為 list[dict]。"""
     total = len(s3_topics_v1)
 
-    # 保留兩模型皆有標籤的文章，包含不一致的文章；兩個模型的欄位 cap_code_<模型鍵> 依 config 而定
-    #（Plan C，common.models.topic_codes）
-    pairs = [
-        tuple(codes)
-        for codes in (topic_codes(row) for row in s3_topics_v1)
-        if all(c is not None for c in codes)
-    ]
-
-    valid_count = len(pairs)
+    models, pairs = _paired_counts(s3_topics_v1)
+    valid_count = sum(pairs.values())
     missing_count = total - valid_count
-    consensus_count = sum(a == b for a, b in pairs)
+    consensus_count = sum(count for (a, b), count in pairs.items() if a == b)
     consensus_rate = consensus_count / total if total else None
 
-    # Krippendorff's alpha（nominal）
-    alpha = None
-
-    if valid_count:
-        observed_disagreement = (
-            sum(a != b for a, b in pairs) / valid_count
-        )
-
-        counts = Counter(
-            label for pair in pairs for label in pair
-        )
-        n_labels = 2 * valid_count
-
-        expected_disagreement = (
-            n_labels ** 2
-            - sum(count ** 2 for count in counts.values())
-        ) / (n_labels * (n_labels - 1))
-
-        if expected_disagreement > 0:
-            alpha = (
-                1 - observed_disagreement / expected_disagreement
-            )
+    counts = Counter()
+    for (first, second), count in pairs.items():
+        counts[first] += count
+        counts[second] += count
+    alpha = _nominal_alpha(valid_count, valid_count - consensus_count, counts.values())
 
     # 參考區間
     if total == 0:
@@ -87,4 +121,5 @@ def s3_eval(s3_topics_v1):
         "consensus_rate": consensus_rate,
         "alpha": alpha,
         "interpretation": interpretation,
+        "per_topic": _per_topic(pairs, valid_count, models, counts),
     }

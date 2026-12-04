@@ -50,3 +50,26 @@ class FrameAgreementTests(unittest.TestCase):
         row = self.sample()[0]
         with self.assertRaisesRegex(ValueError, "article_id 重複"):
             frame_agreement([row, row])
+
+    def test_cli_compares_original_strengths_with_both_methods(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "frames.jsonl"
+            source.write_text("\n".join(json.dumps(row) for row in self.sample()), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["E3", "--strength-agreement", "--input", str(source),
+                                       "--output-dir", folder]), 0)
+            result = json.loads((root / "s7_e3_result_v1.json").read_text(encoding="utf-8"))
+            self.assertEqual((result["matrix_rows"], result["matrix_columns"]), ("gemma", "gpt"))
+            self.assertEqual((result["paired_articles"], result["excluded_articles"]), (2, 1))
+            first = result["per_frame"][FRAME_NAMES[0]]
+            self.assertEqual(first["score_pair_counts"][1][3], 1)
+            self.assertEqual(first["absolute_gap_counts"], [1, 0, 1, 0])
+            self.assertEqual(first["exact_agreement_rate"], 0.5)
+            self.assertAlmostEqual(first["ordinal_alpha"], -0.5)
+            self.assertAlmostEqual(first["linear_weighted_kappa"], 0)
+            constant = result["per_frame"][FRAME_NAMES[1]]
+            self.assertIsNone(constant["ordinal_alpha"])
+            self.assertIsNone(constant["linear_weighted_kappa"])
+            self.assertEqual(constant["exact_agreement_rate"], 1)
+            self.assertEqual(result["overall"]["n"], 28)
