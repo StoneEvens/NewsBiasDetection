@@ -1,6 +1,7 @@
 """Shared helpers for the pipeline: config.yaml, output folders, logging and gzipped JSON lines.
 
-The output root is output/ in the repository, or NBD_DATA when set (common.paths.data_root()).
+The output root is output/<dataset>/ in the repository, or NBD_DATA/<dataset>/ when NBD_DATA is set
+(common.paths.data_root()); the dataset is news (default) or cook (Plan D).
 """
 import gzip
 import json
@@ -20,7 +21,7 @@ STEP_DIRS = {
     "clean": "s2/clean",
     "segment": "s2/segment",
     "topics": "s3",
-    "cook": "s4/cook",
+    "cook": "s4/cook",          # only the prototype topics step (S3 topics.py) still reads it
     "llm_labels": "s4/llm_labels",
     "embed": "s5/embed",
     "score": "s5/score",
@@ -31,6 +32,7 @@ STEP_DIRS = {
 # news collector's database and the Cook articles, so output/ holds only the pipeline's results.
 TOOL_DIRS = {
     "axis_preparation": "axis_preparation",
+    "cutoffs": "cutoffs",
 }
 
 
@@ -52,16 +54,23 @@ class Config(dict):
         p = Path(os.path.expanduser(str(p)))
         return p if p.is_absolute() else (self.base_dir / p).resolve()
 
-    def output_root(self):
-        """output_dir from the config if set (tests use this), else NBD_DATA, else output/."""
-        if self.get("output_dir"):
-            return self.path(self["output_dir"])
-        from common.paths import data_root
-        return data_root()
+    @property
+    def dataset(self):
+        """The dataset this config runs on: news (default) or cook (Plan D)."""
+        return self.get("dataset", "news")
 
-    def step_dir(self, step):
-        """The output folder of a step, e.g. output/s1/ (created if needed)."""
-        d = self.output_root() / STEP_DIRS[step]
+    def output_root(self):
+        """The dataset's folder: <output_dir from the config (tests) | NBD_DATA | output/>/<dataset>/."""
+        if self.get("output_dir"):
+            return self.path(self["output_dir"]) / self.dataset
+        from common.paths import base_root
+        return base_root() / self.dataset
+
+    def step_dir(self, step, dataset=None):
+        """The output folder of a step, e.g. output/news/s1/ (created if needed). dataset: another
+        dataset's folder (the cook run reads news's vocabulary and word scores; Plan D)."""
+        root = self.output_root() if dataset in (None, self.dataset) else self.output_root().parent / dataset
+        d = root / STEP_DIRS[step]
         d.mkdir(parents=True, exist_ok=True)
         return d
 
@@ -72,10 +81,39 @@ class Config(dict):
         return d
 
 
-def load_config(path="config.yaml"):
-    path = Path(path).resolve()
+def _merge(base: dict, over: dict) -> dict:
+    """over on top of base; nested sections merge key by key, anything else replaces."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _read(path: Path) -> dict:
     with open(path, encoding="utf-8") as f:
-        return Config(yaml.safe_load(f) or {}, path.parent)
+        data = yaml.safe_load(f) or {}
+    if data.get("extends"):
+        data = _merge(_read(path.parent / data.pop("extends")), data)
+    return data
+
+
+def load_config(path="config.yaml", dataset=None):
+    """A settings file may start with `extends: <file>` (relative to itself): it then holds only
+    the settings that differ from that file, e.g. config.prototype.yaml for the local run.
+
+    dataset (Plan D): news (default) or cook; None = NBD_DATASET (set by --dataset), else news.
+    The step sections are news's settings; `datasets: <name>:` lists only what differs for another
+    dataset and is merged on top the same way."""
+    from common.paths import DATASETS
+    path = Path(path).resolve()
+    data = _read(path)
+    dataset = dataset or os.environ.get("NBD_DATASET") or "news"
+    if dataset not in DATASETS:
+        raise ValueError(f"dataset must be one of {', '.join(DATASETS)}, not {dataset!r}")
+    extra = (data.get("datasets") or {}).get(dataset) or {}
+    data = _merge(data, extra)
+    data["dataset"] = dataset
+    return Config(data, path.parent)
 
 
 def write_jsonl_gz(path, records):

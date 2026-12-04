@@ -7,10 +7,10 @@ from __future__ import annotations
 
 
 
-from steps.s6_frame_model.frames import run_frames
+from steps.s6_frame_model.frames import run_compare, run_frames
 
 # 樣貌、判斷結果、解釋的儲存格式待定案（協作規範 S6 待定案問題）。
-# 原型的結果在 output/s6/（models/*.npz、frame_profiles、evaluation），
+# 原型的結果在 output/<dataset>/s6/（models/*.npz、frame_profiles、evaluation），
 # 下面三個介面在下一步（原型的 step 9：全部文章的框架分數）實作。
 
 
@@ -33,4 +33,4 @@ def predict(microframe):
     raise NotImplementedError("S6 定案後實作")
 
 
-__all__ = ["run_frames", "load_profiles", "load_predictions", "predict"]
+__all__ = ["run_frames", "run_compare", "load_profiles", "load_predictions", "predict"]

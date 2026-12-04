@@ -1,5 +1,6 @@
-"""S4 (cook) on tiny made-up data: S5 (embed, score) on a small corpus, then the Cook articles
-(python -m pytest tests). Words are separated by spaces (whitespace segmenter, no GPU)."""
+"""The cook dataset (Plan D) on tiny made-up data: news's S5 (embed, score) on a small corpus, then
+Cook's articles through S1 (load), S2 (clean, segment) and S5 (embed = counts with news's
+vocabulary, score on news's scale). Words are separated by spaces (whitespace segmenter, no GPU)."""
 import sqlite3
 import sys
 from pathlib import Path
@@ -12,8 +13,11 @@ import yaml
 PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT))
 
-from common.config import load_config, write_jsonl_gz  # noqa: E402
-from steps.s4_frames.cook import FRAMES, parse_frames, run_cook, tidy_title_and_lead  # noqa: E402
+from common.config import load_config, read_jsonl_gz, write_jsonl_gz  # noqa: E402
+from steps.s1_collect import run_load  # noqa: E402
+from steps.s1_collect.cook import parse_frames  # noqa: E402
+from steps.s2_preprocess import run_clean, run_segment  # noqa: E402
+from steps.s2_preprocess.cook_clean import tidy_title_and_lead  # noqa: E402
 from steps.s5_microframe.embed import run_embed  # noqa: E402
 from steps.s5_microframe.score import run_score  # noqa: E402
 
@@ -34,7 +38,8 @@ COOK = [
 
 
 @pytest.fixture
-def cfg(tmp_path):
+def cfg(tmp_path, monkeypatch):
+    monkeypatch.delenv("NBD_DATASET", raising=False)
     (tmp_path / "axes.csv").write_text("axis_id,left,right\nillegal|legal,非法,合法\nbad|good,壞,好\n",
                                        encoding="utf-8")
     (tmp_path / "stop.txt").write_text("的\n", encoding="utf-8")
@@ -71,8 +76,18 @@ def cfg(tmp_path):
                    [{"doc_id": f"d{i}", "outlet": o, "month": "2026-01", "tokens": t.split()}
                     for i, (o, t) in enumerate(OURS)])
     run_embed(c)
-    run_score(c)
-    return c
+    run_score(c)                                          # news: vocabulary, word scores, corpus mean
+    k = load_config(tmp_path / "config.yaml", dataset="cook")
+    run_load(k)
+    run_clean(k)
+    run_segment(k)
+    return k
+
+
+def cook_scores(k):
+    run_embed(k)
+    B, I, _ = run_score(k)
+    return B, I, pd.read_csv(k.step_dir("score") / "docs.csv")
 
 
 def test_frames_parsed_and_checked():
@@ -91,48 +106,43 @@ def test_title_suffix_and_repeated_first_line():
 
 
 def test_cook_articles_scored_and_skipped_with_reasons(cfg):
-    B, I, docs = run_cook(cfg)
-    out = cfg.step_dir("cook")
+    B, I, docs = cook_scores(cfg)
     assert list(docs["doc_id"]) == ["https://www.ntdtv.com/a1", "https://www.voachinese.com/a2",
                                     "https://www.news.cn/a7"]
     assert list(docs["outlet"]) == ["ntd", "voa", "xinhua"]
-    sk = pd.read_csv(out / "skipped_articles.csv").set_index("doc_id")["reason"]
+    sk = pd.read_csv(cfg.step_dir("load") / "skipped_articles.csv").set_index("doc_id")["reason"]
     assert sk["https://www.ntdtv.com/a3"] == "duplicate of https://www.ntdtv.com/a1"
     assert sk["https://www.dw.com/a4"] == "page too short"
     assert sk["https://cn.reuters.com/a5"] == "not fetched"
-    assert sk["https://www.rfi.fr/a6"].startswith("fewer than 3 vocabulary words")
-    lab = pd.read_csv(out / "labels.csv")
-    assert list(lab.columns) == ["doc_id"] + FRAMES
-    assert lab.loc[0, "Economic"] == 1 and lab.loc[0, "Political"] == 1 and lab.loc[0, "Morality"] == 0
-    assert lab.loc[2, FRAMES].sum() == 0                  # an article without frames stays, all 0
+    few = pd.read_csv(cfg.step_dir("embed") / "skipped_articles.csv")
+    assert list(few["doc_id"]) == ["https://www.rfi.fr/a6"]            # fewer than 3 vocabulary words
+    s1 = {a["doc_id"]: a for a in read_jsonl_gz(cfg.step_dir("load") / "articles.jsonl.gz")}
+    assert s1["https://www.voachinese.com/a2"]["split"] == "dev" and s1["https://www.news.cn/a7"]["pub_day"] == "2023-06-17"
     assert B.shape == (3, 2) and I.shape == (3, 2) and (I >= 0).all()
+    assert cfg.step_dir("load").parts[-2] == "cook"                      # output/cook/s1/
 
 
-def test_cook_lists_used_and_our_vocabulary(cfg):
-    run_cook(cfg)
-    out = cfg.step_dir("cook")
-    words = {r["doc_id"]: r["tokens"] for r in pd.read_json(out / "articles.jsonl.gz", lines=True)
-             .to_dict("records")}
+def test_cook_lists_used_and_news_vocabulary(cfg):
+    words = {r["doc_id"]: r["tokens"] for r in read_jsonl_gz(cfg.step_dir("segment") / "articles.jsonl.gz")}
     a1 = words["https://www.ntdtv.com/a1"]
     assert "新唐人" not in "".join(a1) and not any("訊" in w for w in a1)   # name and byline gone
     assert a1.count("政府") == 1
     a2 = words["https://www.voachinese.com/a2"]
     assert a2.count("政府") == 1                                           # repeated title line dropped
-    miss = pd.read_csv(out / "missing_words.csv")
-    assert {"視頻", "信息"} <= set(miss["word"])                           # not in our vocabulary
-    docs = pd.read_csv(out / "docs.csv")
+    _, _, docs = cook_scores(cfg)
+    vocab = (cfg.step_dir("embed") / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
+    assert vocab == (cfg.step_dir("embed", dataset="news") / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
+    assert "視頻" not in vocab and "信息" not in vocab                     # Cook-only words are left out
     assert list(docs["words"]) == [3, 5, 5]
 
 
-def test_scores_use_step5_word_scores_and_mean(cfg):
-    B, I, docs = run_cook(cfg)
-    sdir = cfg.step_dir("score")
+def test_scores_use_news_word_scores_and_mean(cfg):
+    B, I, docs = cook_scores(cfg)
+    sdir = cfg.step_dir("score", dataset="news")
     S, mu = np.load(sdir / "word_scores.npy"), np.load(sdir / "corpus_mean.npy")
-    vocab = (cfg.step_dir("embed") / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
+    vocab = (sdir.parent / "embed" / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
     words = ["政府", "合法", "好"]                                            # article a1
     s = S[[vocab.index(w) for w in words]]
     assert np.allclose(B[0], s.mean(0), atol=1e-6)
-    assert np.allclose(I[0], ((s - mu) ** 2).mean(0), atol=1e-6)            # step 5's mu, not the Cook mean
+    assert np.allclose(I[0], ((s - mu) ** 2).mean(0), atol=1e-6)            # news's mu, not the Cook mean
     assert not np.allclose(mu, B.mean(0))
-    shift = pd.read_csv(cfg.step_dir("cook") / "axis_shift.csv")
-    assert len(shift) == 2

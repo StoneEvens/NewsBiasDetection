@@ -71,6 +71,46 @@ def split_ratio(rows, target=(0.70, 0.20, 0.10), tol=0.02):   # D-019：依時�
     return errs
 
 
+def model_fields(rows):   # Plan C：兩個模型的 cap_code_<key>，key 來自 config（common.models）
+    from common.models import CAP_PREFIX, N_MODELS, topic_keys
+    if not rows:
+        return []
+    keys = topic_keys(rows[0])
+    errs = []
+    if len(keys) != N_MODELS:
+        errs.append(f"應有 {N_MODELS} 個 {CAP_PREFIX}<模型鍵> 欄位，第 1 列有 {keys}")
+    bad_keys = [r["article_id"] for r in rows if topic_keys(r) != keys]
+    if bad_keys:
+        errs.append(f"{CAP_PREFIX}<模型鍵> 欄位與第 1 列不同 {len(bad_keys)} 篇，例如 {bad_keys[:3]}")
+    bad = [r["article_id"] for r in rows for k in keys
+           if CAP_PREFIX + k in r and not (r[CAP_PREFIX + k] is None
+                                           or (isinstance(r[CAP_PREFIX + k], int) and not isinstance(r[CAP_PREFIX + k], bool)))]
+    if bad:
+        errs.append(f"{CAP_PREFIX}<模型鍵> 應為整數或 null，{len(bad)} 篇不是，例如 {bad[:3]}")
+    return errs
+
+
+def vote_models(rows):   # Plan C：votes 的鍵是 config 的兩個模型鍵，每篇相同；強度 0–3
+    from common.models import N_MODELS
+    rows_v = [r for r in rows if r.get("votes") is not None]
+    if not rows_v:
+        return []
+    keys = sorted(rows_v[0]["votes"])
+    errs = []
+    if len(keys) != N_MODELS:
+        errs.append(f"votes 應有 {N_MODELS} 個模型鍵，第 1 列有 {keys}")
+    bad = [r["article_id"] for r in rows_v if sorted(r["votes"]) != keys]
+    if bad:
+        errs.append(f"votes 的模型鍵與第 1 列不同 {len(bad)} 篇，例如 {bad[:3]}")
+    names = set(FRAME_NAMES)
+    bad = [r["article_id"] for r in rows_v for v in r["votes"].values()
+           if not isinstance(v, dict) or set(v) != names
+           or any(not isinstance(x, int) or isinstance(x, bool) or not 0 <= x <= 3 for x in v.values())]
+    if bad:
+        errs.append(f"votes 應為 14 個框架各自的強度 0–3，{len(bad)} 篇不是，例如 {bad[:3]}")
+    return errs
+
+
 def _frame_ok(c):
     """框架用名稱（common.frames.FRAME_NAMES，D-005、D-022）；舊的代碼 1–15 仍接受。"""
     if isinstance(c, str):
@@ -79,16 +119,18 @@ def _frame_ok(c):
 
 
 def frame_codes_valid(key, max_frames=MAX_FRAMES_PER_ARTICLE):
-    def check(rows):
+    def check(rows, limit=True):
+        """limit=False：不檢查框架個數（Cook et al. 的標注者可標超過 3 個，Plan D）。"""
         errs = []
         for r in rows:
             codes = r[key]
             if any(not _frame_ok(c) for c in codes):
                 errs.append(f"{r['article_id']} 的 {key} 有不認得的框架（名稱或 1–15 代碼）：{codes}")
-            elif max_frames is not None and len(codes) > max_frames:
+            elif limit and max_frames is not None and len(codes) > max_frames:
                 errs.append(f"{r['article_id']} 的 {key} 超過 {max_frames} 個")
         return errs[:20]
     check.__name__ = f"frame_codes_valid({key})"
+    check.has_limit = max_frames is not None
     return check
 
 
@@ -125,20 +167,22 @@ CONTRACTS: dict[str, Contract] = {
     "s3_topics": Contract(
         "s3_topics",
         {
-            "article_id": (STR,), "cap_code_gpt": (INT, NULL), "cap_code_gemma": (INT, NULL),
+            "article_id": (STR,),
             "cap_code": (INT, NULL), "cap_label": (STR, NULL), "agree": (BOOL,),
             "in_scope": (BOOL,), "analysis_value": (INT, NULL),
         },
-        [unique_ids],
-        note="另需與 s2_articles 一一對應：用 check_against_s2()。",
+        [unique_ids, model_fields],
+        note="另有兩個模型各自的 cap_code_<模型鍵>（鍵來自 config 的 cap.models，見 common.models）；"
+             "另需與 s2_articles 一一對應：用 check_against_s2()。",
     ),
     "s4_frames_llm": Contract(
         "s4_frames_llm",
         # D-022：frames = 強度最高的至多 3 個框架（名稱），frames_all = 所有判定使用的框架；
-        # votes = 各投票模型對 14 個框架的強度（0–3），agreement 尚未定義，暫為 null。
+        # votes = 各投票模型對 14 個框架的強度（0–3），鍵為模型鍵（Plan C），agreement 尚未定義，暫為 null。
         {"article_id": (STR,), "frames": (LIST,), "frames_all": (LIST,), "votes": (DICT, NULL),
          "agreement": (FLOAT, INT, NULL)},
-        [unique_ids, frame_codes_valid("frames"), frame_codes_valid("frames_all", max_frames=None)],
+        [unique_ids, frame_codes_valid("frames"), frame_codes_valid("frames_all", max_frames=None), vote_models],
+        note="votes 的鍵是 config 的 cap.models 兩個模型鍵（S4 與 S3 同模型，D-021、D-024；common.models）。",
     ),
     "s4_gold": Contract(
         "s4_gold",
@@ -151,7 +195,9 @@ CONTRACTS: dict[str, Contract] = {
         "s5_axes",
         {"axis_id": (STR, INT), "pole_neg": (STR,), "pole_pos": (STR,), "source": (STR,),
          "included": (BOOL,)},
-        note="文章分數依賴鍵：article_id、axis_id、feature（bias 或 intensity）、value。",
+        note="文章分數依賴鍵：article_id、axis_id、feature（bias 或 intensity）、value。"
+             "詞層級（Plan C）：s5_vocabulary_v<N>.txt（一行一詞）與 s5_word_scores_v<N>.npy（詞 × 軸，"
+             "列 = 詞彙順序、欄 = s5_axes 順序），讀取用 steps.s5_microframe.load_words()。",
     ),
     "s7_metrics": Contract(
         "s7_metrics",
@@ -191,13 +237,25 @@ def check_fields(contract: Contract, rows: list[dict]) -> list[str]:
     return errs
 
 
-def validate(name: str, rows: list[dict]) -> list[str]:
-    """回傳所有錯誤；空清單代表可以交付。"""
+# 只適用於我們的新聞（news）的檢查：Cook et al. 的資料是別的媒體，用他們自己的切分（Plan D，決定 4 Dec）；
+# 每篇至多 3 個框架也只限 news（Cook 的標注者可標更多，s4_gold 照原樣保存）。
+NEWS_ONLY = {"known_outlets", "split_ratio"}
+
+
+def validate(name: str, rows: list[dict], dataset: str | None = None) -> list[str]:
+    """回傳所有錯誤；空清單代表可以交付。dataset：news 或 cook，None = 這次執行的資料集。"""
+    from common.paths import current_dataset
+    dataset = dataset or current_dataset()
     contract = CONTRACTS[name]
     errs = check_fields(contract, rows)
     if errs:
         return errs  # 欄位不對時後面的檢查沒意義
     for chk in contract.checks:
+        if dataset != "news" and getattr(chk, "__name__", "") in NEWS_ONLY:
+            continue
+        if dataset != "news" and getattr(chk, "has_limit", False):
+            errs += chk(rows, limit=False)
+            continue
         errs += chk(rows)
     return errs
 

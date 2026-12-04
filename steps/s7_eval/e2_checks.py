@@ -1,17 +1,19 @@
 """E2：主題分類一致性，獨立版本，計算與回傳格式沿用原 s3_eval。"""
 from collections import Counter
 
+from common.models import topic_codes
+
 
 def s3_eval(s3_topics_v1):
     """輸入：已讀取的 S3 資料，格式為 list[dict]。"""
     total = len(s3_topics_v1)
 
-    # 保留兩模型皆有標籤的文章，包含不一致的文章
+    # 保留兩模型皆有標籤的文章，包含不一致的文章；兩個模型的欄位 cap_code_<模型鍵> 依 config 而定
+    #（Plan C，common.models.topic_codes）
     pairs = [
-        (row["cap_code_gpt"], row["cap_code_gemma"])
-        for row in s3_topics_v1
-        if row["cap_code_gpt"] is not None
-        and row["cap_code_gemma"] is not None
+        tuple(codes)
+        for codes in (topic_codes(row) for row in s3_topics_v1)
+        if all(c is not None for c in codes)
     ]
 
     valid_count = len(pairs)

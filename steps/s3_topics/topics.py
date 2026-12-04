@@ -24,7 +24,7 @@ lists it; may be left empty when only one chat model is loaded), api, concurrenc
 context_length, chars, max_tokens, think, timeout, merge, check_per_topic, backend (lmstudio |
 fake, the latter for the tests).
 
-Output (output/s3/):
+Output (output/<dataset>/s3/):
     topics.csv             per article: set (ours, cook), doc_id, outlet, section, topic (after
                            merge), group (the topic's group, topics.tsv's third column),
                            topic_model (the model's own answer), scored (in S5 (embed)'s or S4 (cook)'s

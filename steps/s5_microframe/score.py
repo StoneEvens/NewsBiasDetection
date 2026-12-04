@@ -12,12 +12,12 @@ Positive bias = the article's words lean toward the axis's right pole. The basel
 every article once, as in the old program. Computed for all articles at once with sparse
 matrix products; no GPU (S5 (embed)'s cached vectors are used).
 
-Output (output/s5/score/):
+Output (output/<dataset>/s5/score/):
     bias.npy, intensity.npy   article x axis scores; rows follow docs.csv, columns axes.csv
     docs.csv, axes.csv        row and column labels (copied from S5 (embed))
     corpus_mean.npy           mu for every axis
     word_scores.npy           s(w, a), vocabulary word x axis (rows follow
-                              s5/embed/vocabulary.txt), for S4 (cook)'s word contributions
+                              s5/embed/vocabulary.txt); the cook dataset is scored with news's (Plan D)
     axis_summary.csv          per axis: mean, spread, lowest and highest bias and intensity
     info.json                 model, axis file and checksum, vocabulary size, article count
 """
@@ -43,7 +43,7 @@ def word_axis_scores(W, A):
 
 def bias_intensity(F, S, mu=None):
     """(bias, intensity, mu) for count matrix F (articles x words) and word scores S. mu is the
-    baseline per axis; None = the mean bias of these articles (S5 (score)). S4 (cook) passes S5 (score)'s
+    baseline per axis; None = the mean bias of these articles (S5 (score)). The cook dataset passes news's
     mu so other articles are scored on the same scale."""
     n = np.asarray(F.sum(axis=1)).ravel().astype(np.float64)
     if (n == 0).any():
@@ -76,8 +76,16 @@ def run_score(cfg):
         raise RuntimeError("axes.csv and axis_vectors.npy disagree; rerun 'python run.py embed'")
     log.info("Scoring %d articles x %d axes (vocabulary %d words)", F.shape[0], len(axes), len(vocab))
 
-    S = word_axis_scores(load_vectors(cfg, vocab), A)
-    B, I, mu = bias_intensity(F, S)
+    if cfg.dataset == "news":
+        S = word_axis_scores(load_vectors(cfg, vocab), A)
+        B, I, mu = bias_intensity(F, S)
+    else:                                         # cook: news's word scores and corpus mean (Plan D)
+        base = cfg.step_dir("score", dataset="news")
+        S = np.load(base / "word_scores.npy").astype(np.float64)
+        mu = np.load(base / "corpus_mean.npy")
+        if S.shape != (len(vocab), len(axes)):
+            raise RuntimeError("news's word_scores.npy does not match the vocabulary and axes; rerun news's S5")
+        B, I, _ = bias_intensity(F, S, mu=mu)
     for name, M in (("bias", B), ("intensity", I)):
         if not np.isfinite(M).all():
             raise RuntimeError(f"{name} has missing or infinite values")
@@ -100,10 +108,13 @@ def run_score(cfg):
     axis_file = cfg.path((cfg.get("axes") or {}).get("file", "steps/s5_microframe/resources/axes/axes_zh.csv"))
     e = cfg.get("embedding") or {}
     info = {"embedding_model": e.get("model"), "embedding_dtype": e.get("dtype"),
-            "embedding_backend": e.get("backend"), "axis_file": str(axis_file.relative_to(cfg.base_dir))
+            "embedding_backend": e.get("backend"), "axis_file": axis_file.relative_to(cfg.base_dir).as_posix()
             if axis_file.is_relative_to(cfg.base_dir) else str(axis_file),
-            "axis_file_md5": hashlib.md5(axis_file.read_bytes()).hexdigest() if axis_file.exists() else None,
-            "articles": int(F.shape[0]), "axes": int(len(axes)), "vocabulary": int(len(vocab))}
+            "axis_file_md5": hashlib.md5(axis_file.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            if axis_file.exists() else None,   # line endings as LF: same on Windows and Linux
+            "articles": int(F.shape[0]), "axes": int(len(axes)), "vocabulary": int(len(vocab)),
+            "dataset": cfg.dataset, "scale": "own corpus mean" if cfg.dataset == "news"
+            else "news's vocabulary, word scores and corpus mean"}
     (out / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False), encoding="utf-8")
     log.info("Bias: median spread across articles %.4f; intensity: median %.4f", float(np.median(B.std(0))),
              float(np.median(I.mean(0))))

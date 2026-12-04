@@ -78,3 +78,37 @@ def test_segment_cached_skips_empty_text(tmp_path):
 
     keys, cache, _, n_new = segment_cached(["", "台北 下雨"], {"backend": "whitespace"}, tmp_path, seg)
     assert cache[keys[0]] == [] and cache[keys[1]] == ["台北", "下雨"] and n_new == 1 and calls == [1]
+
+
+def test_split_random_ratios_and_groups():
+    from steps.s2_preprocess.deliver import split_random
+    ids = [f"d{i:04d}" for i in range(1000)]
+    dup = {d: None for d in ids}
+    for d in ids[:30]:
+        dup[d] = "g1"                               # one group of 30 stays together
+    s = split_random(ids, dup, (0.7, 0.2, 0.1), seed=1)
+    assert len({s[d] for d in ids[:30]}) == 1
+    share = {k: sum(v == k for v in s.values()) / len(ids) for k in ("train", "valid", "test")}
+    assert abs(share["train"] - 0.7) < 0.035 and abs(share["valid"] - 0.2) < 0.035
+    assert s == split_random(ids, dup, (0.7, 0.2, 0.1), seed=1)
+
+
+def test_config_extends(tmp_path):
+    from common.config import load_config
+    (tmp_path / "base.yaml").write_text("a: 1\nsec: {x: 1, y: 2}\n", encoding="utf-8")
+    (tmp_path / "local.yaml").write_text("extends: base.yaml\nsec: {y: 3}\n", encoding="utf-8")
+    c = load_config(tmp_path / "local.yaml")
+    assert c["a"] == 1 and c["sec"] == {"x": 1, "y": 3} and "extends" not in c
+
+
+def test_config_datasets_block(tmp_path, monkeypatch):   # Plan D
+    from common.config import load_config
+    monkeypatch.delenv("NBD_DATASET", raising=False)
+    (tmp_path / "c.yaml").write_text("output_dir: out\nsec: {x: 1, y: 2}\ndatasets:\n  cook: {sec: {y: 5}}\n",
+                                     encoding="utf-8")
+    news, cook = load_config(tmp_path / "c.yaml"), load_config(tmp_path / "c.yaml", dataset="cook")
+    assert news.dataset == "news" and news["sec"] == {"x": 1, "y": 2}
+    assert cook.dataset == "cook" and cook["sec"] == {"x": 1, "y": 5}
+    assert cook.output_root() == tmp_path / "out" / "cook" and news.step_dir("load") == tmp_path / "out" / "news" / "s1"
+    monkeypatch.setenv("NBD_DATASET", "cook")
+    assert load_config(tmp_path / "c.yaml").dataset == "cook"

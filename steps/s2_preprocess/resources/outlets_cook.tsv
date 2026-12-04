@@ -1,0 +1,15 @@
+outlet	camp	medium
+# Outlets of the Cook et al. (2025) dataset (cook, Plan D). camp: cook for all (not our camps); medium: web
+bbc	cook	web
+cdt	cook	web
+chinadaily	cook	web
+dw	cook	web
+epochtimes	cook	web
+ntd	cook	web
+nyt	cook	web
+reuters	cook	web
+rfa	cook	web
+rfi	cook	web
+thepaper	cook	web
+voa	cook	web
+xinhua	cook	web

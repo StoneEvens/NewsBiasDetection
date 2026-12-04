@@ -12,14 +12,15 @@ from steps.s2_preprocess.lines import run_clean   # D-019：以行為單位的�
 from steps.s2_preprocess.deliver import article_id, run_deliver
 from steps.s2_preprocess.segment import ckip_input, segment_cached, tidy_tokens, run_segment
 
-def _load(name: str, version: int | None = None) -> list[dict]:
-    v = version if version is not None else latest_version("s2", name)
-    return read_jsonl(data_path("s2", name, v))
+def _load(name: str, version: int | None = None, dataset: str | None = None) -> list[dict]:
+    """dataset：news 或 cook，None = 這次執行的資料集（Plan D）。"""
+    v = version if version is not None else latest_version("s2", name, dataset=dataset)
+    return read_jsonl(data_path("s2", name, v, dataset=dataset))
 
 
-def load_articles(version: int | None = None) -> list[dict]:
+def load_articles(version: int | None = None, dataset: str | None = None) -> list[dict]:
     """讀 s2_articles；不指定版本時讀最新版。"""
-    return _load("articles", version)
+    return _load("articles", version, dataset)
 
 
 __all__ = ["load_articles", "article_id", "run_clean", "run_segment", "run_deliver",

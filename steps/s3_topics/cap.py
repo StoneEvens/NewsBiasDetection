@@ -6,18 +6,21 @@ Project codebook, major topics only; resources/cap/categories.json). Code 0 is n
 topic: it is added for news with no policy or public issue (sport, entertainment, weather,
 celebrity, everyday accidents).
 
-The models are served by vLLM (OpenAI-compatible /v1/chat/completions):
+The models are served by vLLM (OpenAI-compatible /v1/chat/completions), or by LM Studio when the
+model's entry says backend: lmstudio (its native API, thinking off; the local run, Plan C):
     gpt-oss-20b       reasoning_effort low
     gemma-4-31B-it    QAT w4a16, thinking off (chat_template_kwargs enable_thinking false)
 Answers must be JSON {"labels": ["<code>"]}; the last such object in the answer is used.
 
-Output (output/s3/cap/): labels_<key>.jsonl per model, one line per article
+Output (output/<dataset>/s3/cap/): labels_<key>.jsonl per model, one line per article
     {"article_id", "labels": [...], "valid": bool, "raw": "<answer>"}
 Lines are appended as answers arrive; a rerun asks only for articles not in the file.
 s3_topics is built from these files by deliver.py.
 
 Settings (config.yaml, section cap): categories_file, max_chars, concurrency, timeout,
-models: [{key, model, base_url, reasoning}] (reasoning: low | medium | high | none).
+models: [{key, model, base_url, reasoning, backend, concurrency}] (reasoning: low | medium | high |
+none; backend: vllm (default) | lmstudio; concurrency overrides the section's). The key names the
+model's field in s3_topics (cap_code_<key>; common.models), so exactly two models.
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from common.config import log
+from common.models import config_keys
 
 HERE = Path(__file__).resolve().parent
 
@@ -82,6 +86,14 @@ def ask(session, m: dict, system: str, user: str, timeout: float) -> str:
     return err
 
 
+def lmstudio_client(m: dict, system: str, timeout: float):
+    """A model in LM Studio (native API, thinking off in every request)."""
+    from steps.s3_topics.topics import LMStudio
+    t = {"base_url": m.get("base_url", "http://localhost:1234/v1"), "model": m["model"], "think": False,
+         "max_tokens": int(m.get("max_tokens", 1024)), "timeout": timeout, "api": "native"}
+    return LMStudio(t, system=system, fmt="", response_format=False, section="cap")
+
+
 def run_cap(cfg, limit=None):
     import requests
 
@@ -94,13 +106,16 @@ def run_cap(cfg, limit=None):
     arts = [a for a in load_articles() if a["text"]]
     out_dir = cfg.step_dir("topics") / "cap"
     out_dir.mkdir(parents=True, exist_ok=True)
+    config_keys(c, "cap")                        # two models, each with a key
     for m in c.get("models") or []:
         path = out_dir / f"labels_{m['key']}.jsonl"
         done = set()
         if path.exists():
             for line in path.open(encoding="utf-8"):
                 try:
-                    done.add(json.loads(line)["article_id"])
+                    d = json.loads(line)
+                    if not str(d.get("raw", "")).startswith("ERROR"):   # failed requests are asked again
+                        done.add(d["article_id"])
                 except json.JSONDecodeError:
                     pass
         todo = [a for a in arts if a["article_id"] not in done][:limit]
@@ -108,9 +123,17 @@ def run_cap(cfg, limit=None):
         if not todo:
             continue
         lock, session, start, n = threading.Lock(), requests.Session(), time.time(), [0, 0]
+        client = lmstudio_client(m, system, timeout) if m.get("backend") == "lmstudio" else None
         with path.open("a", encoding="utf-8") as fh:
             def one(a):
-                raw = ask(session, m, system, f"標題：{a['title']}\n\n內文：\n{a['text'][:max_chars]}", timeout)
+                user = f"標題：{a['title']}\n\n內文：\n{a['text'][:max_chars]}"
+                if client is None:
+                    raw = ask(session, m, system, user, timeout)
+                else:
+                    try:
+                        raw = client(user, None)
+                    except Exception as e:           # recorded like ask()'s errors; a rerun asks again
+                        raw = f"ERROR: {e}"
                 labels, ok = parse(raw, cats["codes"])
                 with lock:
                     fh.write(json.dumps({"article_id": a["article_id"], "labels": labels, "valid": ok,
@@ -121,5 +144,8 @@ def run_cap(cfg, limit=None):
                     if n[0] % 1000 == 0 or n[0] == len(todo):
                         rate = n[0] / (time.time() - start)
                         log.info("%s: %d/%d (%.2f articles/s, invalid %d)", m["key"], n[0], len(todo), rate, n[1])
-            with ThreadPoolExecutor(int(c.get("concurrency", 48))) as ex:
-                list(ex.map(one, todo))
+            first = 1 if client is not None else 0   # LM Studio loads the model on the first request;
+            for a in todo[:first]:                   # requests sent meanwhile fail ("Model does not exist")
+                one(a)
+            with ThreadPoolExecutor(int(m.get("concurrency", c.get("concurrency", 48)))) as ex:
+                list(ex.map(one, todo[first:]))

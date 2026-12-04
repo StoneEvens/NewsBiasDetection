@@ -19,8 +19,9 @@ class NativeTopicControlTest(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        env = patch.dict(os.environ, {"NBD_DATA": str(self.root)})
+        self.root = Path(temp.name) / "news"          # <NBD_DATA>/<dataset>/ (Plan D)
+        self.root.mkdir()
+        env = patch.dict(os.environ, {"NBD_DATA": temp.name, "NBD_DATASET": "news"})
         env.start()
         self.addCleanup(env.stop)
         self.data = json.loads((Path(__file__).parent / "examples/topic_control_example.json").read_text())

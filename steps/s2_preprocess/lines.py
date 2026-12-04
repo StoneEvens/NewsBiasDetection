@@ -17,7 +17,7 @@ replaced by a placeholder and the text is not NFKC-normalised: the text stays as
 Settings (config.yaml, section cleaning): line_max_chars (150), line_min_articles (10),
 examples_per_outlet (5); section preprocess: exclude_outlets.
 
-Output (output/s2/clean/):
+Output (output/<dataset>/s2/clean/):
     articles.jsonl.gz       S1 (load)'s fields with the cleaned title and text; n_chars = cleaned
                             characters excluding whitespace, n_chars_raw = before
     template_lines.json     per outlet, the template lines removed (layer 1)
@@ -125,6 +125,9 @@ def count_chars(text: str) -> int:
 
 
 def run_clean(cfg):
+    if cfg.dataset == "cook":                     # the prototype's cleaning, Cook's lists (Plan D)
+        from steps.s2_preprocess.cook_clean import run_clean_cook
+        return run_clean_cook(cfg)
     src = cfg.step_dir("load") / "articles.jsonl.gz"
     if not src.exists():
         raise RuntimeError("No articles yet. Run 'python run.py load' first.")

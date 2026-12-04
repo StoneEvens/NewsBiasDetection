@@ -2,7 +2,7 @@
 
     python -m steps.s5_microframe.run deliver
 
-讀 output/s5/score/（run_score 的結果）與最新的 s2_articles（網址 -> article_id、split），寫：
+讀 output/<dataset>/s5/score/（run_score 的結果）與最新的 s2_articles（網址 -> article_id、split），寫：
 
 s5_axes_v<版本>.csv          語意軸定義（小表，CSV），一條軸一列，順序即分數矩陣的欄順序：
     axis_id      依賴鍵，沿用軸檔的文字 ID（例如 戒嚴|解嚴），定案後不重編
@@ -18,6 +18,9 @@ s5_axes_v<版本>.csv          語意軸定義（小表，CSV），一條軸一�
 s5_bias_v<版本>.npy、s5_intensity_v<版本>.npy
                              文章 × 軸的分數矩陣（float32；計算用 float64）。列順序同 s5_score_rows，
                              欄順序同 s5_axes。可用 numpy.load(..., mmap_mode="r") 只讀需要的部分。
+s5_vocabulary_v<版本>.txt   詞彙（UTF-8，一行一詞），順序即 s5_word_scores 的列順序（Plan C）
+s5_word_scores_v<版本>.npy  詞 × 軸的分數 s(w, a)（float32），欄順序同 s5_axes；S6 用來找推動每條軸的詞
+                             （文章的詞數由 s2_articles 的 tokens 與詞彙重建）
 s5_score_rows_v<版本>.csv    列索引：row（從 0 起）、article_id、outlet、month、split。
                              詞彙太少（少於 vocabulary.min_words_per_article）或沒有正文的文章沒有分數。
 文章分數的概念是 article_id × axis_id × feature（bias 或 intensity）→ value；
@@ -41,8 +44,14 @@ HERE = Path(__file__).resolve().parent
 AXES_DIR = HERE / "resources" / "axes"
 
 
+def file_md5(path: Path) -> str:
+    """MD5 of the file with line endings as LF, so a Windows checkout (CRLF, git autocrlf) gives
+    the same version as Linux."""
+    return hashlib.md5(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def axes_version(axis_file: Path) -> str:
-    return f"{axis_file.stem}-{hashlib.md5(axis_file.read_bytes()).hexdigest()[:8]}"
+    return f"{axis_file.stem}-{file_md5(axis_file)[:8]}"
 
 
 def axis_sources(axes: pd.DataFrame, wordnet: pd.DataFrame, moe_pairs: set[frozenset]) -> list[str]:
@@ -73,7 +82,7 @@ def run_deliver(cfg):
 
     score = cfg.step_dir("score")
     info = json.loads((score / "info.json").read_text(encoding="utf-8"))
-    axis_file = cfg.path(info["axis_file"])
+    axis_file = cfg.path(str(info["axis_file"]).replace("\\", "/"))   # written on Windows: backslashes
     version_s = axes_version(axis_file)
     if info.get("axis_file_md5") and not version_s.endswith(info["axis_file_md5"][:8]):
         raise RuntimeError(f"{axis_file} changed after the scores were computed; rerun 'python run.py score'")
@@ -103,7 +112,13 @@ def run_deliver(cfg):
     p_axes = data_path("s5", "axes", version, "csv")
     p_bias, p_int = data_path("s5", "bias", version, "npy"), data_path("s5", "intensity", version, "npy")
     p_rows = data_path("s5", "score_rows", version, "csv")
-    for p in (p_axes, p_bias, p_int, p_rows):
+    p_vocab, p_words = data_path("s5", "vocabulary", version, "txt"), data_path("s5", "word_scores", version, "npy")
+    vocab = (cfg.step_dir("embed") / "vocabulary.txt").read_text(encoding="utf-8").split("\n")[:-1]
+    Sw = np.load(score / "word_scores.npy", mmap_mode="r")
+    if Sw.shape != (len(vocab), len(axes)):
+        raise RuntimeError(f"word_scores.npy {Sw.shape} does not match vocabulary x axes ({len(vocab)} x {len(axes)}); "
+                           "rerun 'python run.py score'")
+    for p in (p_axes, p_bias, p_int, p_rows, p_vocab, p_words):
         if p.exists():
             raise FileExistsError(f"{p} exists; raise axes.deliver_version instead of overwriting")
     p_axes.parent.mkdir(parents=True, exist_ok=True)
@@ -113,6 +128,8 @@ def run_deliver(cfg):
     pd.DataFrame({"row": range(len(docs)), "article_id": [s2[d]["article_id"] for d in docs["doc_id"]],
                   "outlet": docs["outlet"], "month": docs["month"],
                   "split": [s2[d]["split"] for d in docs["doc_id"]]}).to_csv(p_rows, index=False, encoding="utf-8")
+    p_vocab.write_text("".join(w + "\n" for w in vocab), encoding="utf-8")
+    np.save(p_words, np.asarray(Sw, dtype=np.float32))
 
     n_s2 = len(s2)
     common = {"axes_version": version_s, "embedding_model": info.get("embedding_model"),
@@ -129,5 +146,10 @@ def run_deliver(cfg):
                                  "rows": "s5_score_rows (article_id)", "columns": "s5_axes (axis_id)"},
                       n_rows=len(docs), checks=["矩陣大小與列、欄索引一致", "所有計分文章都在 s2_articles"],
                       known_issues=[f"s2_articles {n_s2} 篇中 {n_s2 - len(docs)} 篇沒有分數（詞彙太少或沒有正文）"])
-    log.info("Wrote S5 deliverable v%d (%s): %d axes, %d articles", version, version_s, len(rows_axes), len(docs))
-    return p_axes, p_bias, p_int, p_rows
+    for p, what in ((p_vocab, "vocabulary (one word per line; rows of s5_word_scores)"),
+                    (p_words, "word x axis scores s(w, a); rows s5_vocabulary, columns s5_axes")):
+        write_sidecar(p, params={**common, "content": what, "files": [p_vocab.name, p_words.name, p_axes.name]},
+                      n_rows=len(vocab), checks=["詞彙數與 word_scores 列數一致，word_scores 欄數與 s5_axes 一致"])
+    log.info("Wrote S5 deliverable v%d (%s): %d axes, %d articles, %d words", version, version_s, len(rows_axes),
+             len(docs), len(vocab))
+    return p_axes, p_bias, p_int, p_rows, p_vocab, p_words

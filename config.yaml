@@ -1,6 +1,6 @@
 # Pipeline settings, one section per step part (python run.py <part>). Paths are relative to
 # this file. Output goes to output/ (gitignored), or to NBD_DATA when that is set; each step
-# writes to its own folder (output/s1/, output/s2/clean/, ...; common/config.py STEP_DIRS).
+# writes to its own folder (output/<dataset>/s1/, output/<dataset>/s2/clean/, ...; common/config.py STEP_DIRS).
 
 data_dir: "data"           # tools' results (collector database and exports, Cook articles, axis
                            # preparation); gitignored. The pipeline's results go to output/
@@ -14,6 +14,8 @@ preprocess:                # S2 deliverable (python -m steps.s2_preprocess.run d
   seed: 42
   exclude_outlets: ["udn"] # UDN's site no longer serves articles from before about 2022-08
   include_title: false     # S2 segments the cleaned text only (s2_articles.tokens = text); overrides segmentation.include_title
+  split_method: month      # month: by publish month (time order, D-019); random: seeded draw to split_ratios
+                           # (the local prototype sample spans only 10 months; config.prototype.yaml)
   split_ratios: [0.70, 0.20, 0.10]   # train / valid / test, by publish month (time order)
   split_cuts: ["2025-03", "2026-05"] # first valid month, first test month (fixed; null = from split_ratios)
   dedup:                   # dup_group: char n-gram Jaccard >= threshold, published <= max_days apart
@@ -97,7 +99,7 @@ embedding:
   max_length: 32           # words and short phrases only
 
 cook:
-  # S4 (cook): the labelled articles of the Cook et al. (2025) framing dataset, scored with OUR
+  # The cook dataset (Plan D; --dataset cook): S1 reads these files, S2 cleans with the extra lists; scored with news's
   # vocabulary, word scores and corpus mean (steps 4-5), so they are on the same scale.
   dataset_file: "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"   # links and frame labels
   database: "data/cook_collection/framing_articles.sqlite"    # fetched text (tools/cook_collection/fetch_framing_dataset.py)
@@ -112,13 +114,14 @@ cap:                       # S3 (python -m steps.s3_topics.run cap | deliver); r
   max_chars: 3000          # characters of the cleaned text shown after the title
   concurrency: 48          # requests kept open at once (vLLM batches them)
   timeout: 300
-  models:                  # served by vLLM (OpenAI API); key = labels_<key>.jsonl in output/s3/cap/
+  models:                  # exactly two, served by vLLM (OpenAI API) or LM Studio (backend: lmstudio).
+                           # key = labels_<key>.jsonl in output/<dataset>/s3/cap/ and the field cap_code_<key> in
+                           # s3_topics (common.models; D-024). S4 votes with these same two models
+                           # (llm_labels.model_options for its own settings, D-021)
     - {key: gptoss, model: "openai/gpt-oss-20b", base_url: "http://localhost:8011/v1", reasoning: low}
     - {key: gemma, model: "google/gemma-4-31B-it", base_url: "http://localhost:8012/v1", reasoning: none}
   deliver:
     version: 1             # s3_topics_v<this>.jsonl; raise it when the content changes
-    gpt: gptoss            # which model key fills cap_code_gpt
-    gemma: gemma           # ... and cap_code_gemma
 
 topics:
   # S3 (topics): one topic per article from one shared list, for our articles and the Cook ones,
@@ -147,7 +150,8 @@ topics:
 
 frames:
   # S6 (frames): frame essences and weighted projection (see the roadmap, Plan 8, S6 (frames)).
-  # Labels: Cook's articles with the coders' labels; ours with the models' (S4 (llm_labels), vote_ours.csv).
+  # Per dataset (Plan D): news with the models' vote (s4_frames_llm), design B; cook with the coders'
+  # final labels (s4_gold), design A; python -m steps.s6_frame_model.run compare: design C and the halves.
   features: bias           # bias | bias_intensity (the 168 intensity scores added)
   threshold: share         # yes/no cut-offs: share (matching frame share, agreed 14 Nov) | best_f1 |
                            # false_alarm | precision
@@ -180,7 +184,6 @@ frames:
   min_group_side: 3        # within-topic d: a group needs this many articles on each side
   learning_curve: true     # design A with 25/50/75/100% of the training articles
   curve_resamples: 10
-  # ours_labels: left out = output/s4/llm_labels/vote_ours.csv
   seed: 42
 
 llm_labels:
@@ -189,22 +192,21 @@ llm_labels:
   definitions_file: "steps/s4_frames/resources/frames/frame_definitions.tsv"   # Cook et al.'s Table 1 + Chinese
   dataset_file: "steps/s4_frames/resources/framing/chinese_news_framing_dataset.csv"  # for the two coders' own labels
   backend: lmstudio        # lmstudio | fake (tests only)
-  sets: [cook, ours]       # which articles to label: the scored Cook ones (benchmark; also fits the
-                           # cut-offs) and/or our sample
-  models:                  # one entry per model; think: its thinking setting. Add a model by
-                           # adding a line; models already answered come from the cache
-    - {model: "qwen/qwen3.5-9b", think: false}   # thinking off (agreed 16 Nov): CV F1 0.678 vs 0.692
-                           # with thinking, minutes instead of ~13 h per 1,000 articles
-    - {model: "google/gemma-4-e4b", think: false}
-    # - {model: "ministral-3-8b-instruct-2512", think: false}   # tried 14 Nov: F1 0.593, no gain over Qwen + Gemma; answers stay in the cache
-    # - {model: "glm-z1-9b-0414", think: true, send_reasoning: false}   # tried 14 Nov: F1 0.590, no gain; answers stay in the cache
-    #   (a reasoning model that always thinks: think: true gives it think_max_tokens; it has no
-    #   thinking switch, so the setting is not sent, or LM Studio warns on every request)
-    # - {model: "granite-4.2-8b", think: false}   # tried 14 Nov: F1 0.525 (cautious; best on Political), no gain; answers stay in the cache
-    # - {model: "internlm3-8b-instruct", think: false}   # tried 14 Nov: weakest (F1 0.525); answers stay in the cache
-    # trial (roadmap, Plan 8-1; no gain, plain prompt kept): the same model with a note
-    # before the codebook, its own source, out of the vote. Its answers stay in the cache
-    # - {model: "google/gemma-4-e4b", think: false, note: topic_note, vote: false}
+  # The two voting models are S3's, cap.models (D-021, D-024): their keys name s4_frames_llm's votes.
+  # Settings only S4 needs go here, by key (think: its thinking setting; gpt-oss always reasons,
+  # so think: true gives it think_max_tokens, and matches the cached answers of 士瑋's run).
+  model_options:
+    gptoss: {think: true}
+  extra_models:            # other models, out of the vote unless vote: true; answers already given
+                           # come from the cache. Tried with the prototype (LM Studio, 14-16 Nov):
+    # - {model: "qwen/qwen3.5-9b", think: false}   # thinking off (agreed 16 Nov): CV F1 0.678 vs 0.692 with thinking
+    # - {model: "ministral-3-8b-instruct-2512", think: false}   # F1 0.593, no gain over Qwen + Gemma
+    # - {model: "glm-z1-9b-0414", think: true, send_reasoning: false}   # F1 0.590, no gain (always thinks;
+    #   no thinking switch, so the setting is not sent, or LM Studio warns on every request)
+    # - {model: "granite-4.2-8b", think: false}   # F1 0.525 (cautious; best on Political), no gain
+    # - {model: "internlm3-8b-instruct", think: false}   # weakest (F1 0.525)
+    # trial (roadmap, Plan 8-1; no gain, plain prompt kept): the same model with a note before the codebook
+    # - {model: "google/gemma-4-e4b", think: false, note: topic_note}
   notes:                   # optional text placed before the codebook, by name (the codebook
                            # itself is never changed)
     topic_note: "框架是文章詮釋議題的角度，不是文章的主題；文章談到某個領域，不代表使用了該框架，只有文章明確從該角度討論時才算。"
@@ -231,3 +233,23 @@ llm_labels:
   sample_seed: 42
   check_per_frame: 10      # our articles per frame in check_sample.csv
   deliver_version: 2       # s4_frames_llm_v<this>.jsonl (python -m steps.s4_frames.run deliver, D-022); raise it when the content changes
+
+# Datasets (Plan D): python run.py <part> --dataset news | cook. The sections above are news's
+# settings (our articles); a dataset below lists only what differs, merged on top of them.
+# Results go to output/<dataset>/<step>/. Run cook after news: it uses news's vocabulary, word
+# scores and corpus mean (S5), so both are on one scale.
+datasets:
+  cook:                    # Cook et al.'s (2025) coded articles (section cook above for the files)
+    preprocess:
+      deliver_version: 1
+      split_method: given  # Cook et al.'s own split: train, dev -> valid, test
+      split_cuts: null
+      exclude_outlets: []
+      outlets_file: "steps/s2_preprocess/resources/outlets_cook.tsv"
+    cap:
+      deliver: {version: 1}
+    llm_labels:
+      deliver_version: 1   # s4_frames_llm (the models' votes) and s4_gold (the coders, gold_version)
+      gold_version: 1
+    axes:
+      deliver_version: 1

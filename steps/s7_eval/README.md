@@ -23,7 +23,7 @@ python -m steps.s7_eval.run E2
 python -m steps.s7_eval.run E2 --input /path/to/topics.jsonl
 ```
 
-省略 `--input` 時沿用 S3 的 `load_topics()` 讀最新交付檔。每篇都必須有 `cap_code_gpt`、`cap_code_gemma`，值為整數或 null。直接指定 JSONL 支援 UTF-8 BOM 與空白行，不需要 agree、cap_code 或 article_id。
+省略 `--input` 時沿用 S3 的 `load_topics()` 讀最新交付檔。每篇都必須有兩個模型的 `cap_code_<模型鍵>`（鍵依 config，D-024；例如 `cap_code_gptoss`、`cap_code_gemma`），值為整數或 null。直接指定 JSONL 支援 UTF-8 BOM 與空白行，不需要 agree、cap_code 或 article_id。
 
 指標對齊 `evaluation_v2.eval_e2.s3_eval()`：total、valid_count、missing_count、consensus_count、consensus_rate、alpha。共識率分母是全部文章，α 只用兩模型皆非缺值的配對，保留不一致配對；空資料、無有效配對或標籤無變異時 α 為 null。舊 model_agreement 名稱改為 consensus_rate，不再直接信任上游合併的 agree 欄位。
 
@@ -32,7 +32,7 @@ python -m steps.s7_eval.run E2 --input /path/to/topics.jsonl
 公開函式的 human_sample 參數仍保留，若手動提供則額外計算 human_agreement，不影響對齊的六項指標；CLI 預設不提供人工資料。
 
 ```bash
-python -m common.check s7_metrics output/s7/s7_e2_metrics_v1.jsonl
+python -m common.check s7_metrics output/<dataset>/s7/s7_e2_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_e2_native steps.s7_eval.test_e4_native -v
 ```
 
@@ -44,7 +44,7 @@ python -m unittest steps.s7_eval.test_e2_native steps.s7_eval.test_e4_native -v
 python -m steps.s7_eval.run E4
 ```
 
-預設從 `<NBD_DATA>/s5/score` 讀取；未設定 NBD_DATA 時就是 repo 的 `output/s5/score`。需要 `bias.npy`、`docs.csv`、`axes.csv`、`info.json`。依矩陣旁的 docs.csv 列序及 axes.csv 欄序讀取，left/right 對應負端/正端。此版只檢查 bias，不讀框架標籤，也不重跑 embedding 或模型。
+預設從 `<NBD_DATA>/s5/score` 讀取；未設定 NBD_DATA 時就是 repo 的 `output/<dataset>/s5/score`。需要 `bias.npy`、`docs.csv`、`axes.csv`、`info.json`。依矩陣旁的 docs.csv 列序及 axes.csv 欄序讀取，left/right 對應負端/正端。此版只檢查 bias，不讀框架標籤，也不重跑 embedding 或模型。
 
 亦可指定資料夾與應計分母體：
 
@@ -63,7 +63,7 @@ python -m steps.s7_eval.run E4 --score-dir /path/to/s5/score --expected-docs /pa
 CSV／JSONL 供統一彙整，完整 JSON 供診斷與追溯。兩者取自同一次 E4 計算，不重算相關矩陣。公開節點仍回傳 `list[Metric]`，介面不變。
 
 ```bash
-python -m common.check s7_metrics output/s7/s7_e4_metrics_v1.jsonl
+python -m common.check s7_metrics output/<dataset>/s7/s7_e4_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_e4_native -v
 ```
 
@@ -130,7 +130,7 @@ python -m steps.s7_eval.run E6c --input /path/to/topic_control.json --min-per-cl
 
 ```bash
 python -m steps.s7_eval.run E6c --input steps/s7_eval/examples/topic_control_example.json
-python -m common.check s7_metrics output/s7/s7_e6c_metrics_v1.jsonl
+python -m common.check s7_metrics output/<dataset>/s7/s7_e6c_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_topic_control_math steps.s7_eval.test_topic_control_native -v
 ```
 

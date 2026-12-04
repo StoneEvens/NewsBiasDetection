@@ -11,19 +11,20 @@ from steps.s3_topics.topics import LMStudio, label_all, run_topics
 from steps.s3_topics.cap import run_cap
 from steps.s3_topics.deliver import run_deliver
 
-def _load(name: str, version: int | None = None) -> list[dict]:
-    v = version if version is not None else latest_version("s3", name)
-    return read_jsonl(data_path("s3", name, v))
+def _load(name: str, version: int | None = None, dataset: str | None = None) -> list[dict]:
+    """dataset：news 或 cook，None = 這次執行的資料集（Plan D）。"""
+    v = version if version is not None else latest_version("s3", name, dataset=dataset)
+    return read_jsonl(data_path("s3", name, v, dataset=dataset))
 
 
-def load_topics(version: int | None = None) -> list[dict]:
+def load_topics(version: int | None = None, dataset: str | None = None) -> list[dict]:
     """讀 s3_topics；不指定版本時讀最新版。"""
-    return _load("topics", version)
+    return _load("topics", version, dataset)
 
 
-def in_scope_ids(version: int | None = None) -> set[str]:
+def in_scope_ids(version: int | None = None, dataset: str | None = None) -> set[str]:
     """研究範圍內的 article_id（契約的 in_scope 欄位）。範圍為全部主題（D-007），s3_topics_v1 起每篇都是 true（D-020）。"""
-    return {r["article_id"] for r in load_topics(version) if r["in_scope"]}
+    return {r["article_id"] for r in load_topics(version, dataset) if r["in_scope"]}
 
 
 __all__ = ["load_topics", "in_scope_ids", "run_topics", "run_cap", "run_deliver",

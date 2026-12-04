@@ -1,0 +1,15 @@
+﻿frame,total_at,mean_at,coders_share,marked_share,f1_fitted,f1_test,fitted_on,models,method
+Economic,3,1.5,0.323,0.35,0.822,0.941,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Capacity_and_resources,4,2.0,0.29,0.244,0.586,0.609,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Morality,4,2.0,0.111,0.101,0.609,0.545,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Fairness_and_equality,4,2.0,0.138,0.175,0.588,0.769,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Legality_Constitutionality_and_jurisprudence,6,3.0,0.23,0.18,0.472,0.533,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Policy_prescription_and_evaluation,4,2.0,0.484,0.442,0.756,0.667,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Crime_and_punishment,3,1.5,0.249,0.253,0.752,0.824,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Security_and_defense,5,2.5,0.318,0.318,0.725,0.75,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Health_and_safety,5,2.5,0.152,0.124,0.767,0.706,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Quality_of_life,4,2.0,0.198,0.253,0.531,0.5,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Cultural_identity,5,2.5,0.134,0.129,0.702,0.667,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Public_opinion,4,2.0,0.12,0.106,0.531,0.7,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+Political,6,3.0,0.106,0.35,0.384,0.645,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share
+External_regulation_and_reputation,3,1.5,0.346,0.396,0.783,0.8,217,qwen/qwen3.5-9b|think_off + google/gemma-4-e4b|think_off,share

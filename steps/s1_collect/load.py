@@ -19,7 +19,7 @@ Settings (config.yaml):
     load.seed          the random order per month and outlet (fixed, so a larger per_month
                        later keeps every article chosen now)
 
-Output (output/s1/):
+Output (output/<dataset>/s1/):
     articles.jsonl.gz  one JSON object per article: doc_id (URL), outlet, month, pub_day,
                        section, title, text. The input for the next steps.
     articles_meta.csv  the same without the text, to open in Excel
@@ -148,6 +148,9 @@ def cap_per_month(articles, per_month, full_months=(), seed=42):
 
 
 def run_load(cfg):
+    if cfg.dataset == "cook":                     # Cook et al.'s coded articles (Plan D)
+        from steps.s1_collect.cook import run_load_cook
+        return run_load_cook(cfg)
     out = cfg.step_dir("load")
     articles, summary = select_articles(cfg)
     if articles.empty:

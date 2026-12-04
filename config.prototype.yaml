@@ -1,0 +1,16 @@
+# The local run on the prototype sample (Plan C): only the settings that differ from config.yaml.
+#   python run.py --config config.prototype.yaml <part>
+#   python -m steps.<step>.run --config config.prototype.yaml [part]
+extends: config.yaml
+
+preprocess:
+  split_method: random     # the sample covers 2026-01..2026-10 only: no month cut reaches 70/20/10
+  split_cuts: null
+
+cap:                       # CAP topics with the local run's two models in LM Studio (load both first)
+  models:
+    - {key: qwen, model: "qwen/qwen3.5-9b", base_url: "http://localhost:1234/v1", backend: lmstudio, concurrency: 9}
+    - {key: gemma, model: "google/gemma-4-e4b", base_url: "http://localhost:1234/v1", backend: lmstudio, concurrency: 9}
+
+llm_labels:
+  per_month: all           # every article of s2_articles (the prototype labelled 1,000 per month)
