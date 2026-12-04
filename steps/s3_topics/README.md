@@ -23,6 +23,6 @@
 | `in_scope` | 一律 true（全部主題，D-007） |
 | `analysis_value` | null（暫不使用） |
 
-模型由 vLLM（OpenAI 相容 API）或 LM Studio（`backend: lmstudio`，D-027）提供，見 `cap.models`；讀兩個模型的欄位用 `common.models.topic_codes`。答案存在 `output/s3/cap/labels_<key>.jsonl`，重跑只問還沒有答案的文章。`deliver` 另寫 `output/s3/topics.csv`（原型格式，`group` = `cap_label`）給 S4 分組。
+模型由 vLLM（OpenAI 相容 API）或 LM Studio（`backend: lmstudio`，D-027）提供，見 `cap.models`；讀兩個模型的欄位用 `common.models.topic_codes`。答案存在 `output/<dataset>/s3/cap/labels_<key>.jsonl`，重跑只問還沒有答案的文章。`deliver` 另寫 `output/<dataset>/s3/topics.csv`（原型格式，`group` = `cap_label`）給 S4 分組。
 
 原型（棨翔）：每篇一個自訂主題，`resources/topics/topics.tsv`、`topics.py`（`run topics`，需要 LM Studio）。公開介面另有給 S4 用的 `LMStudio`、`label_all`。

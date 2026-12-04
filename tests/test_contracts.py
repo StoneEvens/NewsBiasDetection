@@ -84,9 +84,16 @@ def test_against_s2():
 
 def test_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("NBD_DATA", str(tmp_path))
+    monkeypatch.delenv("NBD_DATASET", raising=False)
     p = data_path("s2", "articles", 3)
-    assert p == tmp_path / "s2" / "s2_articles_v3.jsonl"
-    p.parent.mkdir()
+    assert p == tmp_path / "news" / "s2" / "s2_articles_v3.jsonl"          # news is the default dataset
+    assert data_path("s2", "articles", 3, dataset="cook") == tmp_path / "cook" / "s2" / "s2_articles_v3.jsonl"
+    monkeypatch.setenv("NBD_DATASET", "cook")
+    assert data_path("s2", "articles", 3).parent == tmp_path / "cook" / "s2"
+    monkeypatch.setenv("NBD_DATASET", "news")
+    with pytest.raises(ValueError):
+        data_path("s2", "articles", 1, dataset="other")
+    p.parent.mkdir(parents=True)
     for v in (1, 3, 2):
         data_path("s2", "articles", v).write_text("")
     assert latest_version("s2", "articles") == 3
@@ -120,3 +127,19 @@ def test_s4_votes_two_model_keys():   # Plan C: keys from the config, the same i
     assert validate("s4_frames_llm", [dict(row, votes={"qwen": dict(v)})])
     assert validate("s4_frames_llm", [row, dict(row, article_id="b", votes={"gpt": dict(v), "gemma": dict(v)})])
     assert validate("s4_frames_llm", [dict(row, votes={"qwen": dict(v, Economic=4), "gemma": dict(v)})])
+
+
+def test_outlet_and_split_share_checks_are_for_news_only():   # Plan D
+    s2 = make_s2(10)
+    for r in s2:
+        r["outlet"] = "ntd"                              # a Cook outlet, not ours
+    errs_news = validate("s2_articles", s2, dataset="news")
+    assert any("outlet" in e for e in errs_news)
+    assert validate("s2_articles", s2, dataset="cook") == []
+
+
+def test_gold_frame_count_limit_is_for_news_only():   # Plan D: Cook's coders mark up to 7
+    four = ["Economic", "Morality", "Political", "Public_opinion"]
+    rows = [{"article_id": "a", "annotator": who, "frames": four, "final_frames": four} for who in ("c1", "c2")]
+    assert any("超過 3 個" in e for e in validate("s4_gold", rows, dataset="news"))
+    assert validate("s4_gold", rows, dataset="cook") == []

@@ -2,7 +2,7 @@
 
     python -m steps.s5_microframe.run deliver
 
-讀 output/s5/score/（run_score 的結果）與最新的 s2_articles（網址 -> article_id、split），寫：
+讀 output/<dataset>/s5/score/（run_score 的結果）與最新的 s2_articles（網址 -> article_id、split），寫：
 
 s5_axes_v<版本>.csv          語意軸定義（小表，CSV），一條軸一列，順序即分數矩陣的欄順序：
     axis_id      依賴鍵，沿用軸檔的文字 ID（例如 戒嚴|解嚴），定案後不重編

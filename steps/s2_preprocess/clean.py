@@ -29,7 +29,7 @@ Settings (config.yaml, section cleaning): media_names_file, byline_patterns_file
 notice_types_file, template_min_chinese_chars (12), template_min_articles (5),
 examples_per_outlet (5).
 
-Output (output/s2/clean/):
+Output (output/<dataset>/s2/clean/):
     articles.jsonl.gz      S1 (load)'s fields with the cleaned title and text (n_chars = cleaned
                            length, n_chars_raw = before). The input for S2 (segment)
     summary.csv            per outlet: characters before/after (placeholders not counted),

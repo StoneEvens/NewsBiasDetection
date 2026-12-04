@@ -32,7 +32,7 @@ python -m steps.s7_eval.run E2 --input /path/to/topics.jsonl
 公開函式的 human_sample 參數仍保留，若手動提供則額外計算 human_agreement，不影響對齊的六項指標；CLI 預設不提供人工資料。
 
 ```bash
-python -m common.check s7_metrics output/s7/s7_e2_metrics_v1.jsonl
+python -m common.check s7_metrics output/<dataset>/s7/s7_e2_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_e2_native steps.s7_eval.test_e4_native -v
 ```
 
@@ -44,7 +44,7 @@ python -m unittest steps.s7_eval.test_e2_native steps.s7_eval.test_e4_native -v
 python -m steps.s7_eval.run E4
 ```
 
-預設從 `<NBD_DATA>/s5/score` 讀取；未設定 NBD_DATA 時就是 repo 的 `output/s5/score`。需要 `bias.npy`、`docs.csv`、`axes.csv`、`info.json`。依矩陣旁的 docs.csv 列序及 axes.csv 欄序讀取，left/right 對應負端/正端。此版只檢查 bias，不讀框架標籤，也不重跑 embedding 或模型。
+預設從 `<NBD_DATA>/s5/score` 讀取；未設定 NBD_DATA 時就是 repo 的 `output/<dataset>/s5/score`。需要 `bias.npy`、`docs.csv`、`axes.csv`、`info.json`。依矩陣旁的 docs.csv 列序及 axes.csv 欄序讀取，left/right 對應負端/正端。此版只檢查 bias，不讀框架標籤，也不重跑 embedding 或模型。
 
 亦可指定資料夾與應計分母體：
 
@@ -63,7 +63,7 @@ python -m steps.s7_eval.run E4 --score-dir /path/to/s5/score --expected-docs /pa
 CSV／JSONL 供統一彙整，完整 JSON 供診斷與追溯。兩者取自同一次 E4 計算，不重算相關矩陣。公開節點仍回傳 `list[Metric]`，介面不變。
 
 ```bash
-python -m common.check s7_metrics output/s7/s7_e4_metrics_v1.jsonl
+python -m common.check s7_metrics output/<dataset>/s7/s7_e4_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_e4_native -v
 ```
 
@@ -130,7 +130,7 @@ python -m steps.s7_eval.run E6c --input /path/to/topic_control.json --min-per-cl
 
 ```bash
 python -m steps.s7_eval.run E6c --input steps/s7_eval/examples/topic_control_example.json
-python -m common.check s7_metrics output/s7/s7_e6c_metrics_v1.jsonl
+python -m common.check s7_metrics output/<dataset>/s7/s7_e6c_metrics_v1.jsonl
 python -m unittest steps.s7_eval.test_topic_control_math steps.s7_eval.test_topic_control_native -v
 ```
 

@@ -4,7 +4,7 @@
 |---|---|
 | 負責人 | 士瑋 |
 | 期限 | 11/20 |
-| 輸入 | S1 的樣本 `output/s1/articles.jsonl.gz`；v2 用 dataset 的 2021-01 到 2026-10 全部文章（186,639 篇，`load.months: "2021-01..2026-10"`、`per_month: null`，D-019） |
+| 輸入 | S1 的樣本 `output/<dataset>/s1/articles.jsonl.gz`；v2 用 dataset 的 2021-01 到 2026-10 全部文章（186,639 篇，`load.months: "2021-01..2026-10"`、`per_month: null`，D-019） |
 | 輸出 | `s2_articles_v<版本>.jsonl` |
 | 公開介面 | `load_articles()` |
 | 評估節點 | E1 |
@@ -27,3 +27,5 @@ article_id 由這一步產生：媒體代碼_網址 SHA-1 前 10 碼。之後所
 `n_chars` 是清理後全文去空白的字數。清理後沒有正文的文章（v2 為 312 篇，抓取失敗）不放進交付檔。
 
 原型（棨翔）的 `clean.py` 與 `resources/cleaning/` 仍是公開介面，S4 用來處理 Cook 的文章；媒體對照在 `resources/outlets.tsv`。
+
+cook 資料集（Plan D，`--dataset cook`）：清理用原型的 `clean.py` 加上 Cook 媒體的名單（`cook_clean.py`；以行清理需要同一媒體 10 篇以上）；斷詞同樣不含標題；split 沿用 Cook et al. 的切分（`split_method: given`，dev 改稱 valid）；媒體對照 `resources/outlets_cook.tsv`。契約的媒體與 70/20/10 比例檢查只適用於 news。

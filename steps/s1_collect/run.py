@@ -1,4 +1,4 @@
-"""S1：從新聞蒐集工具的資料庫取樣（output/s1/）。
+"""S1：從新聞蒐集工具的資料庫取樣（output/<dataset>/s1/）。
 
     python -m steps.s1_collect.run"""
 import sys

@@ -1,4 +1,4 @@
-"""S2：清理（output/s2/clean/）、CKIP 斷詞（output/s2/segment/），以及產生交付檔 s2_articles_v<版本>.jsonl。
+"""S2：清理（output/<dataset>/s2/clean/）、CKIP 斷詞（output/<dataset>/s2/segment/），以及產生交付檔 s2_articles_v<版本>.jsonl。
 
     python -m steps.s2_preprocess.run              清理與斷詞
     python -m steps.s2_preprocess.run deliver      交付檔（版本由 config 的 preprocess.deliver_version 決定）"""

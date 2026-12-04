@@ -158,6 +158,40 @@ def run_vocabulary(cfg):
     return vocab, docs
 
 
+def count_with_vocabulary(cfg, vocab):
+    """Count the dataset's segmented words with a given vocabulary (the base dataset's; Plan D) and
+    save doc_term.npz, docs.csv and skipped_articles.csv as run_vocabulary does."""
+    src = cfg.step_dir("segment") / "articles.jsonl.gz"
+    if not src.exists():
+        raise RuntimeError("No segmented articles yet. Run 'python run.py segment' first.")
+    v = cfg.get("vocabulary") or {}
+    min_words = int(v.get("min_words_per_article", 30))
+    index = {w: i for i, w in enumerate(vocab)}
+    articles = list(read_jsonl_gz(src))
+    rows, cols, vals, keep, skipped = [], [], [], [], []
+    for a in articles:
+        c = Counter(index[w] for w in a["tokens"] if w in index)
+        n = sum(c.values())
+        if n < min_words:
+            skipped.append({"doc_id": a["doc_id"], "outlet": a["outlet"], "vocabulary_words": n,
+                            "words": len(a["tokens"])})
+            continue
+        r = len(keep)
+        keep.append({"doc_id": a["doc_id"], "outlet": a["outlet"], "month": a.get("month"), "words": n})
+        rows += [r] * len(c)
+        cols += list(c)
+        vals += list(c.values())
+    F = sp.csr_matrix((np.array(vals, dtype=np.float32), (rows, cols)), shape=(len(keep), len(vocab)))
+    out = cfg.step_dir("embed")
+    sp.save_npz(out / "doc_term.npz", F)
+    docs = pd.DataFrame(keep)
+    docs.to_csv(out / "docs.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(skipped, columns=["doc_id", "outlet", "vocabulary_words", "words"]).to_csv(
+        out / "skipped_articles.csv", index=False, encoding="utf-8-sig")
+    log.info("Articles: %d kept, %d left out with fewer than %d vocabulary words", len(keep), len(skipped), min_words)
+    return docs
+
+
 def load_vocabulary(cfg):
     out = cfg.step_dir("embed")
     if not (out / "doc_term.npz").exists():
