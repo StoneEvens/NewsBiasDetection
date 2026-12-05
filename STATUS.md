@@ -12,5 +12,5 @@
 | s4 框架標注 | 襄茗（S4a、S4b 統籌） | v0 11/25、11/28、11/29 | 原型完成：9,850 篇模型標籤、Cook 274 篇 | `output/s4/` | 2026-11-24_s4_棨翔_prototype-handoff | 等彥勳定契約欄位（D-017） |
 | s5 microframe | 棨翔 | 11/20、11/25 | 完成：交付檔 D-023 加詞層級檔（D-026）；news 10,916 篇、cook 274 篇（用 news 的尺度，D-028） | `s5_*_v1`（`axes_zh_v2-eaddb39a`） | 2026-12-04_all_棨翔_cook-dataset | 士瑋的全量要補 `s5_vocabulary`、`s5_word_scores` |
 | s6 框架樣貌與判斷 | 棨翔 | 12/2 | 依資料集執行（D-028）：news 設計 B F1 0.719；cook 設計 A F1 0.661；compare 的 halves 相關 0.710 | `output/<資料集>/s6/models/` | 2026-12-04_all_棨翔_cook-dataset | `predict()` 待實作 |
-| s7 評估工具 | 建幃（與士瑋） | 第一版 11/24 | E1/E2/E3/E4/E6c 可跑；E2 整體 α 0.6504；E3 比較合併前 0–3 強度，整體有序 α 0.7151、線性加權 κ 0.6425，60 列指標契約通過 | E2 result_v4、E3 強度 result_v3、E4 result_v3；E6c 合成範例 result_v1 | 2026-12-04_s7_建幃_e3-strength-agreement | 結果已存本機，待人工上傳；最終 S4 人工效度另驗，E4/E6c 等上游新版資料或模型輸出；一般 E6a 未接線 |
+| s7 評估工具 | 建幃（與士瑋） | 第一版 11/24 | E1/E2/E3/E4/E6c 可跑；E2 整體 α 0.6504；E3 合併前 0–3 強度的整體 interval α 0.7616、有序 α 0.7151、線性加權 κ 0.6425，v3 的 60 列指標契約通過 | E2 result_v4、E3 強度 report_v4 與 result_v3、E4 result_v3；E6c 合成範例 result_v1 | 2026-12-05_s7_建幃_e3-interval-alpha | 結果已存本機，待人工上傳；最終 S4 人工效度另驗，E4/E6c 等上游新版資料或模型輸出；一般 E6a 未接線 |
 | s8 媒體框架分析 | 全組 | 12/9 | 未開始 | 無 | 2026-11-24_s8_棨翔_next | 等 S6 的 `predict()` |
