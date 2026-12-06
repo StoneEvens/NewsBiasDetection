@@ -26,6 +26,8 @@ decisions: []
 - **框架之外的差異（本機執行 `within_frame_axes.py`）**：56 個「議題 x 框架」格子全部高於隨機打亂（實際最大 eta 平方中位數 0.073，隨機 0.011，7.4 倍；41 格超過 5 倍）；最高與最低媒體差中位數 0.52 個標準差。49 格的最高或最低是中央社，`人民|政府` 最常是最強軸，可能是通訊社文體，與切入角度分不開。
 - 測試：`tests/test_contracts.py` 14 項通過（跨步驟 import 檢查）。
 
+- **第 1 章缺口（`gap_checks.py`，雲端跑，結果與方法見 `docs/evaluation/chapter1_gaps.md`）**：RQ3 各議題有效框架數 5.6（健康）到 11.6（移民），同議題媒體框架組成 JSD 最大 0.053；媒體差異 55 格（≥ 2 個百分點）重抽樣全部穩定，門檻 x0.8 到 x1.2 相關 ≥ 0.997、0 格翻轉；Crime、Cultural、Health、Political、Security 的文章集中在單一議題，沒有框架被單一媒體主導（最大 30%）；無政策議題文章模型每篇 1.22 個框架、LLM 1.29，約四分之三仍有框架，對錯待人工；Cook 上控制主題後 14 個框架樣貌方向都維持，Economic、Quality_of_life 約兩成來自主題。`local_checks.py`（本機執行）：轉載配對 474 對，模型框架 Jaccard 0.97（LLM 0.81），隨機配對 0.30；模型對長度比 LLM 不敏感（每篇框架數模型 2.1 到 2.7、LLM 1.7 到 3.1，短文多判、長文少判，各媒體平均 563 到 688 字，影響小）；news 控制主題後樣貌方向全部維持（相關中位數 0.92），但 Policy、Security、External 等約一半強度和議題有關。
+
 ## 決定與理由
 
 - 預測框架用 pooled 的 `train_scores`（out-of-fold），不用 in-sample 分數，也不等 `predict()`；`predict()` 完成後改用公開介面。
