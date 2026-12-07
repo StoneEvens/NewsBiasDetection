@@ -34,7 +34,7 @@ decisions: [D-029_outlet-lean-square-news.md]
   最佳 2-3-2 分法是 中央社＋公視 ／ 中天＋自由 ／ ETtoday＋三立＋TVBS（框架 0.839）。同組兩家的差常大於藍綠之差：
   ETtoday vs 公視 Policy 29.5 個百分點、自由 vs 三立 Capacity 14.5，藍減綠最大只有 Health 4.9。
 - 議題組成之外占框架差異平方和 0.188（媒體等權重；`chain_eval.py` 以篇數加權是 0.19），與先前 81／19 一致。
-- `python -m pytest -q`：243 passed。
+- `python -m pytest -q`：247 passed。
 
 ## 決定與理由
 
