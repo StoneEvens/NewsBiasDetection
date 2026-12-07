@@ -36,3 +36,4 @@
 | D-026 | S5 交付檔加上詞層級的 s5_vocabulary 與 s5_word_scores | 已定案 |
 | D-027 | 本機原型樣本的驗證跑法：隨機切分、config.prototype.yaml | 已定案 |
 | D-028 | Cook et al. 的資料改為自己的資料集（--dataset cook），cut-off 由工具擬合 | 已定案 |
+| D-029 | S8 媒體藍綠分組採用 square.news 的認知調查分組 | 已定案 |
