@@ -421,6 +421,7 @@ def main(argv=None):
     ap.add_argument("--rows", help="s5_score_rows 檔（預設在 <root>/s5/ 找）")
     ap.add_argument("--bias", help="s5_bias 分數矩陣（預設在 <root>/s5/ 找）；給 none 不跑 microframe")
     ap.add_argument("--periods", default="all,2026", help="逗號分隔：all（全部）或年份，例如 2026")
+    ap.add_argument("--split", help="只用這些切分（逗號分隔，例如 test 或 valid,test）；預設全部")
     ap.add_argument("--n-axes", type=int, default=30, help="同框架內每個框架看 |essence| 前幾條軸")
     ap.add_argument("--reps", type=int, default=200, help="文章重抽樣次數（0 不做）")
     a = ap.parse_args(argv)
@@ -431,6 +432,9 @@ def main(argv=None):
     lean = lean_table()
     lean.to_csv(out / "lean_labels.csv", index=False, encoding="utf-8-sig")
     meta, P = load(root, a.frames, a.pred_file, a.model, a.rows)
+    if a.split:
+        keep = meta["split"].isin(a.split.split(",")).to_numpy()
+        meta, P = meta[keep].reset_index(drop=True), P[keep]
     B = E = mu = sd = axes_df = None
     if a.bias != "none":
         B = np.load(a.bias or _find(root, "s5/s5_bias_v1.npy", "news/s5/s5_bias_v1.npy"), mmap_mode="r")
@@ -451,7 +455,7 @@ def main(argv=None):
     summary = {"label_source": "square.news/methodology（台大動態民意調查平台，2026-10-19–20，有效樣本 1,005）",
                "cutoffs": "score < -0.3 偏藍；-0.3..+0.3 中間；> +0.3 偏綠",
                "frames_source": a.pred_file or (f"S6 {a.model} out-of-fold" if a.frames == "model" else "S4 LLM frames_all"),
-               "periods": {}}
+               "split": a.split or "all", "periods": {}}
     allD = []
     for per in a.periods.split(","):
         m = meta if per == "all" else meta[meta["month"].astype(str).str.startswith(per)]
