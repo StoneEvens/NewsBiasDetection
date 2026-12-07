@@ -176,7 +176,7 @@ def load(root, frames="model", pred_file=None, model="pooled", rows_path=None, m
         meta = meta.drop(columns=FRAMES)
     elif frames == "llm":
         meta = rows[rows["article_id"].map(lambda a: a in s4 and s4[a][0] is not None)].reset_index(drop=True)
-        col = 1 if max_frames == 3 else 0          # S4 的 frames 已是依平均強度取前 3 個（D-022）
+        col = 1 if max_frames == 3 else 0          # S4 的 frames 是依平均強度取前 3 個（D-022）；其他值用 frames_all
         P = np.array([[int(f in s4[a][col]) for f in FRAMES] for a in meta["article_id"]], dtype=np.int8)
     else:
         z = np.load(_find(root, f"s6/models/{model}.npz", f"news/s6/models/{model}.npz"))
@@ -427,7 +427,8 @@ def main(argv=None):
     ap.add_argument("--rows", help="s5_score_rows 檔（預設在 <root>/s5/ 找）")
     ap.add_argument("--bias", help="s5_bias 分數矩陣（預設在 <root>/s5/ 找）；給 none 不跑 microframe")
     ap.add_argument("--periods", default="all,2026", help="逗號分隔：all（全部）或年份，例如 2026")
-    ap.add_argument("--max-frames", type=int, help="每篇最多幾個框架（例如 3，依分數超過門檻的幅度取前幾個）；預設不限")
+    ap.add_argument("--max-frames", type=int, default=3,
+                    help="每篇最多幾個框架，依分數超過門檻的幅度取前幾個（預設 3，與標注規則 MAX_FRAMES_PER_ARTICLE 相同；0 不限）")
     ap.add_argument("--split", help="只用這些切分（逗號分隔，例如 test 或 valid,test）；預設全部")
     ap.add_argument("--n-axes", type=int, default=30, help="同框架內每個框架看 |essence| 前幾條軸")
     ap.add_argument("--reps", type=int, default=200, help="文章重抽樣次數（0 不做）")
