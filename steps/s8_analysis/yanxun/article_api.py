@@ -201,8 +201,9 @@ class ArticleAnalyzer:
                 "base_rate": _r(self.share[k]),
                 "explanation": self._explain(k, z, rows, counts, S, top_axes, top_words) if self.ok[k] else None,
             })
-        order = sorted(range(len(frames)), key=lambda k: (not frames[k]["present"],
-                                                          -(frames[k]["margin"] if frames[k]["margin"] is not None else -np.inf)))
+        # 各框架的分數尺度不同，分數減門檻不能跨框架比；排序用「在有這個框架的訓練文章中贏過多少比例」
+        order = sorted(range(len(frames)), key=lambda k: (
+            not frames[k]["present"], -(frames[k]["percentile_among_frame"] or 0), -(frames[k]["percentile"] or 0)))
         frames = [frames[k] for k in order]
 
         warnings = []
