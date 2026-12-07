@@ -157,11 +157,11 @@ def read_jsonl(path, fields):
     return out
 
 
-def load(root, frames="model", pred_file=None, model="pooled", rows_path=None):
+def load(root, frames="model", pred_file=None, model="pooled", rows_path=None, max_frames=None):
     """回傳 meta（article_id、outlet、month、row、topic）與 P（篇數 x 14，0/1）。"""
     rows = pd.read_csv(rows_path or _find(root, "s5/s5_score_rows_v1.csv", "news/s5/s5_score_rows_v1.csv"),
                        encoding="utf-8-sig")
-    s4 = read_jsonl(_find(root, "s4/s4_frames_llm_v2.jsonl", "news/s4/s4_frames_llm_v2.jsonl"), ["frames_all"])
+    s4 = read_jsonl(_find(root, "s4/s4_frames_llm_v2.jsonl", "news/s4/s4_frames_llm_v2.jsonl"), ["frames_all", "frames"])
     if pred_file:
         pf = Path(pred_file)
         pr = pd.read_json(pf, lines=True) if pf.suffix in (".jsonl", ".json") else pd.read_csv(pf, encoding="utf-8-sig")
@@ -176,7 +176,8 @@ def load(root, frames="model", pred_file=None, model="pooled", rows_path=None):
         meta = meta.drop(columns=FRAMES)
     elif frames == "llm":
         meta = rows[rows["article_id"].map(lambda a: a in s4 and s4[a][0] is not None)].reset_index(drop=True)
-        P = np.array([[int(f in s4[a][0]) for f in FRAMES] for a in meta["article_id"]], dtype=np.int8)
+        col = 1 if max_frames == 3 else 0          # S4 的 frames 已是依平均強度取前 3 個（D-022）
+        P = np.array([[int(f in s4[a][col]) for f in FRAMES] for a in meta["article_id"]], dtype=np.int8)
     else:
         z = np.load(_find(root, f"s6/models/{model}.npz", f"news/s6/models/{model}.npz"))
         S, cut = z["train_scores"][COOK_N:], z["cutoff"]
@@ -184,6 +185,11 @@ def load(root, frames="model", pred_file=None, model="pooled", rows_path=None):
         if len(meta) != len(S):
             raise RuntimeError(f"文章數對不上：score_rows 有標籤 {len(meta)}，{model} {len(S)}；請改用 --pred-file")
         P = (S >= cut[None, :]).astype(np.int8)
+        if max_frames:                              # 每篇只留超過門檻最多的前 max_frames 個（分數減門檻）
+            margin = np.where(P == 1, S - cut[None, :], -np.inf)
+            rank = np.argsort(np.argsort(-margin, axis=1), axis=1)
+            P = (P == 1) & (rank < max_frames)
+            P = P.astype(np.int8)
     top = read_jsonl(_find(root, "s3/s3_topics_v1.jsonl", "news/s3/s3_topics_v1.jsonl"), ["cap_code", "cap_label"])
     meta["topic"] = meta["article_id"].map(lambda a: top.get(a, (None, None))[1] if top.get(a, (None,))[0] is not None else None)
     return meta.reset_index(drop=True), P
@@ -421,6 +427,7 @@ def main(argv=None):
     ap.add_argument("--rows", help="s5_score_rows 檔（預設在 <root>/s5/ 找）")
     ap.add_argument("--bias", help="s5_bias 分數矩陣（預設在 <root>/s5/ 找）；給 none 不跑 microframe")
     ap.add_argument("--periods", default="all,2026", help="逗號分隔：all（全部）或年份，例如 2026")
+    ap.add_argument("--max-frames", type=int, help="每篇最多幾個框架（例如 3，依分數超過門檻的幅度取前幾個）；預設不限")
     ap.add_argument("--split", help="只用這些切分（逗號分隔，例如 test 或 valid,test）；預設全部")
     ap.add_argument("--n-axes", type=int, default=30, help="同框架內每個框架看 |essence| 前幾條軸")
     ap.add_argument("--reps", type=int, default=200, help="文章重抽樣次數（0 不做）")
@@ -431,7 +438,8 @@ def main(argv=None):
 
     lean = lean_table()
     lean.to_csv(out / "lean_labels.csv", index=False, encoding="utf-8-sig")
-    meta, P = load(root, a.frames, a.pred_file, a.model, a.rows)
+    meta, P = load(root, a.frames, a.pred_file, a.model, a.rows, a.max_frames)
+    print("每篇框架數分布：", dict(zip(*np.unique(P.sum(axis=1), return_counts=True))))
     if a.split:
         keep = meta["split"].isin(a.split.split(",")).to_numpy()
         meta, P = meta[keep].reset_index(drop=True), P[keep]
@@ -455,7 +463,7 @@ def main(argv=None):
     summary = {"label_source": "square.news/methodology（台大動態民意調查平台，2026-10-19–20，有效樣本 1,005）",
                "cutoffs": "score < -0.3 偏藍；-0.3..+0.3 中間；> +0.3 偏綠",
                "frames_source": a.pred_file or (f"S6 {a.model} out-of-fold" if a.frames == "model" else "S4 LLM frames_all"),
-               "split": a.split or "all", "periods": {}}
+               "split": a.split or "all", "max_frames": a.max_frames, "periods": {}}
     allD = []
     for per in a.periods.split(","):
         m = meta if per == "all" else meta[meta["month"].astype(str).str.startswith(per)]
