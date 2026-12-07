@@ -1,6 +1,6 @@
 # 方法文件第 1 章的缺口檢驗（2026-12-06）
 
-紀錄者：彥勳（Claude 協助）。程式：`steps/s8_analysis/yanxun/gap_checks.py`（雲端可跑）、`steps/s8_analysis/yanxun/local_checks.py`（需大檔案，本機跑）。結果檔：`output/s8/yanxun/`。前一份：`docs/evaluation/logic_chain.md`。
+紀錄者：彥勳（Claude 協助）。程式：`steps/s8_analysis/yanxun/gap_checks.py`（不需要大檔案）、`steps/s8_analysis/yanxun/local_checks.py`（需要 `s2_articles_v2.jsonl` 與 `s5_bias_v1.npy`）。結果檔：`output/s8/yanxun/`。前一份：`docs/evaluation/logic_chain.md`。
 
 ## 0. 範圍與共同設定
 
@@ -114,7 +114,7 @@ S6 的 `frame_profiles.csv` 在 Cook 337 篇（人工標籤）上，對每個框
 - 長度比 0.77 到 1.27。縮最多的是 Economic（0.77）與 Quality_of_life（0.79），約兩成的樣貌強度和主題有關，方法文件「經濟框架受主題字帶動」的擔心部分成立，但方向不變。Capacity、Health、Morality 的相關最低（0.88）。
 - 限制：Cook 只有 337 篇，議題分組小。我們的新聞用 M 檢驗。
 
-## K. 信度：通稿轉載判斷一致（本機，`k_reprints.csv`）
+## K. 信度：通稿轉載判斷一致（`k_reprints.csv`）
 
 ### 方法
 
@@ -135,7 +135,7 @@ S2 的 `dup_group` 是近似重複群組（MinHash，D-019）。同一群組、�
 - 同一篇通稿被不同媒體轉載，模型的判斷幾乎一樣，遠高於隨機配對；也比 LLM 標籤更一致（模型是確定性的，LLM 對小幅文字差異較敏感）。
 - 限制：跨媒體的轉載配對只有 474 對（S2 的 `dup_group` 必須在同一個切分內，且要求文字高度相似），只能說明「轉載」這一種無關差異；截短與換同義詞沒有檢驗。
 
-## L. 效度：文章長度（本機，`l_length.csv`）
+## L. 效度：文章長度（`l_length.csv`）
 
 ### 方法
 
@@ -158,7 +158,7 @@ S2 的 `dup_group` 是近似重複群組（MinHash，D-019）。同一群組、�
 - **LLM 只看前 1,500 字的問題影響很小**：只有 2%（3,791 篇）超過 1,500 字。
 - 報告寫成限制：模型的框架判斷對文章長度較不敏感，極短與極長的文章與標籤差距較大。
 
-## M. 可解釋性：框架樣貌有多少來自主題（news，本機，`m_topic_words_news.csv`）
+## M. 可解釋性：框架樣貌有多少來自主題（news，`m_topic_words_news.csv`）
 
 ### 方法
 
@@ -181,5 +181,5 @@ S2 的 `dup_group` 是近似重複群組（MinHash，D-019）。同一群組、�
 
 ```
 python -m steps.s8_analysis.yanxun.gap_checks      # 約 10 秒
-python -m steps.s8_analysis.yanxun.local_checks    # 本機，約 3GB 記憶體
+python -m steps.s8_analysis.yanxun.local_checks    # 約 3GB 記憶體
 ```

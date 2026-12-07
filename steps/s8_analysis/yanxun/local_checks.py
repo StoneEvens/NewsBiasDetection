@@ -1,7 +1,7 @@
 """方法文件第 1 章尚未檢驗、需要大檔案（S2 全文交付檔 933MB、S5 分數矩陣 760MB）的項目（彥勳，2026-12-06）。
 說明與方法：docs/evaluation/chapter1_gaps.md。
 
-在 repo 根目錄、本機執行（約 3GB 記憶體，幾分鐘）：
+在 repo 根目錄執行（約 3GB 記憶體，幾分鐘）：
 
     python -m steps.s8_analysis.yanxun.local_checks
 

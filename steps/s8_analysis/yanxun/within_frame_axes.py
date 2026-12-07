@@ -11,7 +11,8 @@
     1. 預測框架：pooled 模型的 out-of-fold 分數大於門檻（與 chain_eval.py 相同）。
     2. 每個「議題 x 框架」格子（議題只用兩模型一致的 CAP 主題，取最大的幾個議題），只看被判為該框架的文章，
        且只比較該格子裡至少 min_outlet 篇的媒體。
-    3. 只看這個框架貢獻最大的 n_axes 條軸（essence x 權重，見 chain_eval.py），標準化方式與模型相同
+    3. 只看這個框架 |essence| 最大的 n_axes 條軸（與 S6 frame_essence_top20 同一排序；--ranking contribution
+       改用貢獻 essence x 權重，見 chain_eval.py），標準化方式與模型相同
        （pooled 的 mu、sd）。每條軸算媒體之間的 eta 平方（媒體間變異占總變異的比例），
        並記下平均最高與最低的媒體與兩者的差（標準差單位）。
     4. 對照組：同一格子裡把媒體標籤隨機打亂，算同樣的 eta 平方最大值（重複 n_perm 次取平均），
@@ -52,7 +53,9 @@ def main(argv=None):
     ap.add_argument("--root", default="output")
     ap.add_argument("--out")
     ap.add_argument("--topics", type=int, default=6, help="取最大的幾個議題（不含無政策議題）")
-    ap.add_argument("--n-axes", type=int, default=30, help="每個框架看貢獻最大的幾條軸")
+    ap.add_argument("--n-axes", type=int, default=30, help="每個框架看前幾條軸")
+    ap.add_argument("--ranking", choices=["essence", "contribution"], default="essence",
+                    help="選軸的排序：|essence|（預設，與框架樣貌表一致）或貢獻 essence x 權重")
     ap.add_argument("--min-outlet", type=int, default=50, help="格子裡一家媒體至少幾篇才比較")
     ap.add_argument("--n-perm", type=int, default=20)
     a = ap.parse_args(argv)
@@ -86,7 +89,7 @@ def main(argv=None):
     B = np.load(root / "s5/s5_bias_v1.npy", mmap_mode="r")
     if B.shape[1] != len(mu):
         raise RuntimeError("分數矩陣的軸數與 pooled 模型不同")
-    C = E * W
+    C = np.abs(E) if a.ranking == "essence" else E * W
     axis_rows, cell_rows = [], []
     for t in topics:
         in_t = (meta["topic"] == t).to_numpy()
