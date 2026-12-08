@@ -21,15 +21,19 @@ python -m steps.s8_analysis.yanxun.cases                                        
 
 輸入一篇新聞（原文，或已斷好的詞），輸出 1,023 條軸的 microframe 分數算出的 14 個框架分數、有無（S6 門檻）、
 在訓練文章中的百分位，以及每個框架依 |essence| 排序的前幾條軸：框架偏向的一端、這篇的標準分數、是否同向、
-這篇裡把分數推向那一端最多的詞。
+這篇裡把分數推向那一端最多的詞。另外三項（12/8 加）：每個框架的**框架內立場** `stance`（前 5 條 essence 軸上
+Σ e·z / Σ|e|，與同框架訓練文章比的百分位）、**整體偏離強度** `intensity`（1,023 條軸 z 的均方根，與全部、最明顯框架、
+指定 CAP 主題的訓練文章比）、**框架外最突出的軸** `standout_axes`（|z| 前 10 條，標出不在任何框架前 30 條 essence 軸的軸）。
 
-- HTTP：`POST /analyze`，body `{"text": "...", "title": "...", "top_axes": 10, "top_words": 5}`（或 `"tokens": [...]` 不斷詞）；
+- HTTP：`POST /analyze`，body `{"text": "...", "title": "...", "top_axes": 10, "top_words": 5, "cap_topic": "12"}`（或 `"tokens": [...]` 不斷詞）；
   `GET /frames` 每個框架的 essence 軸；`GET /health`。啟動後 `http://127.0.0.1:8000/docs` 有互動式文件。
 - Python：`ArticleAnalyzer().analyze(text=...)`。
 - 需要 `output/s5/embed/vocabulary.txt`、`output/s5/score/word_scores.npy`、`corpus_mean.npy`、`axes.csv`
   與 `output/s6/models/pooled.npz`、`.json`（`--model` 可換 `cook_coders`）。斷詞用 CKIP bert-base（Mac 用 CPU，
   第一篇約 7 秒載入模型，之後每篇約 0.1 秒加斷詞時間；斷詞結果快取在 `output/s8/yanxun/segment_cache/`）。
   HTTP 需要 `fastapi`、`uvicorn`（`requirements.txt`）。
+- 百分位的參考分布第一次用時從 `s5_bias_v1.npy`、`s4/cook/bias.npy` 等重算（約 10 秒、1.5GB），
+  存在 `output/s8/yanxun/reference/<模型>.npz`；缺檔時 stance、intensity 只少百分位，回傳加一條 warning。
 - S6 的 `predict()` 還沒實作，這裡直接讀 S6 存下的模型檔；完成後改用公開介面。
 - 每個數字怎麼算、怎麼讀：`docs/evaluation/single_article_method.md`。
 
