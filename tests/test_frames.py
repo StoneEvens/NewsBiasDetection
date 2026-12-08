@@ -281,11 +281,12 @@ def test_frames_step_end_to_end(cfg):
     dd = pd.read_csv(cmp / "frame_d_by_dataset.csv")
     row = dd[(dd.frame == "Economic") & (dd.score == "bias") & (dd.axis_id == "l0|r0")].iloc[0]
     assert row["d_cook"] > 1 and row["d_news"] > 1 and row["d_pooled"] > 1
-    for out, kind, n in ((cmp, "pooled", 219), (cook_out, "cook_coders", 120), (news_out, "ours", 99)):
+    # final models on training articles only (fit_splits, Plan F): Cook's 80 train + our 99
+    for out, kind, n in ((cmp, "pooled", 179), (cook_out, "cook_coders", 80), (news_out, "ours", 99)):
         m = np.load(out / "models" / f"{kind}.npz")
         assert m["weights"].shape == (len(ALL), 6) and m["train_scores"].shape == (n, len(ALL))
         meta = json.loads((out / "models" / f"{kind}.json").read_text(encoding="utf-8"))
-        assert meta["frames"] == ALL and meta["articles"] == n
+        assert meta["frames"] == ALL and meta["articles"] == n and meta["fit_splits"] == ["train"]
         assert m["ok"][ECO] and not m["ok"][ALL.index("Political")]       # no articles: no essence
     chk = pd.read_csv(cook_out / "profile_check.csv")
     assert 2 <= len(chk[chk.frame == "Economic"]) <= 4 and not (news_out / "profile_check.csv").exists()
@@ -384,3 +385,31 @@ def test_news_runs_without_any_cook_data(cfg, tmp_path):   # Plan D
     assert set(ev["design"]) == {"B"}
     with pytest.raises(FileNotFoundError):                 # compare needs both datasets
         frames_run(c["news"], W, compare=True)
+
+
+def test_valid_and_test_articles_are_never_learned_from(cfg):   # Plan F, decided 8 Dec
+    """Our valid and test articles keep their labels in S4 but S6 never reads them: design B, the
+    profiles and the `ours` model see only the training articles."""
+    from common.io import read_jsonl, write_jsonl
+    from common.paths import data_path
+    c, W = cfg
+    path = data_path("s2", "articles", 2, dataset="news")
+    arts = list(read_jsonl(path))
+    for i, a in enumerate(arts):
+        a["split"] = "train" if i % 3 else ("valid" if i % 2 else "test")
+    write_jsonl(path, arts, overwrite=True)
+    labelled = {r["article_id"] for r in read_jsonl(data_path("s4", "frames_llm", 2, dataset="news"))}
+    train = {a["article_id"] for a in arts if a["split"] == "train"} & labelled
+    assert 0 < len(train) < len(labelled)
+    c["news"]["frames"].update(random_sets=0, permutations=5)
+    ev = frames_run(c["news"], W)
+    out = c["news"].step_dir("frames")
+    eco = ev[(ev.design == "B") & (ev.feature_set == "axes") & (ev.frame == "Economic")].iloc[0]
+    assert eco["articles"] == len(train)
+    meta = json.loads((out / "models" / "ours.json").read_text(encoding="utf-8"))
+    assert meta["articles"] == len(train) and meta["fit_splits"] == ["train"]
+    assert np.load(out / "models" / "ours.npz")["train_scores"].shape[0] == len(train)
+    assert json.loads((out / "info.json").read_text(encoding="utf-8"))["articles"] == len(train)
+    c["news"]["frames"]["fit_splits"] = ["train", "test"]
+    with pytest.raises(ValueError, match="never test"):
+        frames_run(c["news"], W)

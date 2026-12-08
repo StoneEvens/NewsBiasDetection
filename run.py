@@ -12,7 +12,8 @@
     python run.py embed           S5: news: vocabulary and vectors (GPU); cook: counts with news's vocabulary
     python run.py score           S5: bias and intensity (cook: on news's scale)
     python run.py s5_deliver      S5: s5_axes, s5_bias, s5_intensity, s5_score_rows, s5_vocabulary, s5_word_scores
-    python run.py frames          S6: news design B / cook design A, final model, profiles
+    python run.py frames          S6: news design B / cook design A, final model (train only), profiles
+    python run.py predict         S6: the final model's scores, marks and explanations for valid and test (Plan F)
     python run.py compare         S6: design C and the halves comparison (after both datasets; not in all)
 
 Run news first: cook's S5 uses news's vocabulary, word scores and corpus mean. The cut-offs come
@@ -37,7 +38,7 @@ from steps.s4_frames import run_llm_labels
 from steps.s4_frames import run_deliver as s4_deliver
 from steps.s5_microframe import run_embed, run_score
 from steps.s5_microframe import run_deliver as s5_deliver
-from steps.s6_frame_model import run_compare, run_frames
+from steps.s6_frame_model import run_compare, run_frames, run_predict
 
 PARTS = {
     "load": lambda cfg, limit: run_load(cfg),
@@ -52,6 +53,7 @@ PARTS = {
     "score": lambda cfg, limit: run_score(cfg),
     "s5_deliver": lambda cfg, limit: s5_deliver(cfg),
     "frames": lambda cfg, limit: run_frames(cfg),
+    "predict": lambda cfg, limit: run_predict(cfg),
     "compare": lambda cfg, limit: run_compare(cfg),
 }
 
