@@ -12,7 +12,32 @@ python -m steps.s8_analysis.yanxun.chain_eval          # 幾秒；不需要分�
 python -m steps.s8_analysis.yanxun.within_frame_axes   # 需要 s5_bias_v1.npy，約 2GB 記憶體
 python -m steps.s8_analysis.yanxun.gap_checks          # 約 10 秒；不需要大檔案
 python -m steps.s8_analysis.yanxun.local_checks        # 需要 s2_articles_v2.jsonl 與 s5_bias_v1.npy，約 3GB 記憶體
+python -m steps.s8_analysis.yanxun.article_api --file 新聞.txt --title-first-line   # 單篇新聞分析，印出 JSON
+python -m steps.s8_analysis.yanxun.article_api --serve --port 8000                  # 單篇新聞分析 HTTP API
+python -m steps.s8_analysis.yanxun.cases                                            # 個案展示：resources/cases.csv 的 31 篇
 ```
+
+### 單篇新聞分析 API（`article_api.py`）
+
+輸入一篇新聞（原文，或已斷好的詞），輸出 1,023 條軸的 microframe 分數算出的 14 個框架分數、有無（S6 門檻）、
+在訓練文章中的百分位，以及每個框架依 |essence| 排序的前幾條軸：框架偏向的一端、這篇的標準分數、是否同向、
+這篇裡把分數推向那一端最多的詞。
+
+- HTTP：`POST /analyze`，body `{"text": "...", "title": "...", "top_axes": 10, "top_words": 5}`（或 `"tokens": [...]` 不斷詞）；
+  `GET /frames` 每個框架的 essence 軸；`GET /health`。啟動後 `http://127.0.0.1:8000/docs` 有互動式文件。
+- Python：`ArticleAnalyzer().analyze(text=...)`。
+- 需要 `output/s5/embed/vocabulary.txt`、`output/s5/score/word_scores.npy`、`corpus_mean.npy`、`axes.csv`
+  與 `output/s6/models/pooled.npz`、`.json`（`--model` 可換 `cook_coders`）。斷詞用 CKIP bert-base（Mac 用 CPU，
+  第一篇約 7 秒載入模型，之後每篇約 0.1 秒加斷詞時間；斷詞結果快取在 `output/s8/yanxun/segment_cache/`）。
+  HTTP 需要 `fastapi`、`uvicorn`（`requirements.txt`）。
+- S6 的 `predict()` 還沒實作，這裡直接讀 S6 存下的模型檔；完成後改用公開介面。
+- 每個數字怎麼算、怎麼讀：`docs/evaluation/single_article_method.md`。
+
+### 個案展示（`cases.py`）
+
+`resources/cases.csv` 是組內「News Collection」試算表整理的 8 個議題、31 篇（三立、聯合報、TVBS、中央社）。
+全文從原網頁抓（新聞蒐集工具的 `twnews`），存在 `output/s8/yanxun/cases/`，不進 repo；結果整理成
+`docs/evaluation/case_results.md`（只有標題與數字）。
 
 - `chain_eval.py`：LLM 標籤與 Cook 人工標籤（環節 2）、E5 摘要（環節 4）、框架層級可解釋性：essence 與權重是否一致、兩種排序的前幾條軸（環節 5）、各媒體的框架比例與扣掉議題組成後的差異（環節 6）。
 - `within_frame_axes.py`：同一議題、同一框架內，媒體在語意軸上的差異，並以打亂媒體標籤當對照（環節 7）。
