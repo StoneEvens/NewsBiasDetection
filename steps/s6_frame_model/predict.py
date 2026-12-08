@@ -1,0 +1,270 @@
+"""S6 predictions (step 9; Plan F): frame scores, probabilities, marks and explanations for articles
+the final model has not learned from.
+
+    python -m steps.s6_frame_model.run predict      (after `frames`; news: `ours`, cook: `cook_coders`)
+
+The model is S6's final model as `frames` saved it, fitted on the training split only (`fit_splits`,
+Plan F part 0). For every article S5 has scored in `frames.predict.splits` (default valid and test):
+
+    frame score   = ((x - mu) / sd) . weights[frame]           (the same formula as the model's fit)
+    present       = score >= cutoff[frame]                     (the model's cut-offs: share rule on the
+                                                                training articles' out-of-fold scores)
+    probability   = 1 / (1 + exp(-(a_f * score + b_f)))        (a_f, b_f: a one-dimensional logistic fit
+                                                                per frame on the same out-of-fold scores)
+    contribution  = z_j * weights[frame, j] per axis j          (sums exactly to the frame score; E6b)
+
+Articles in a split the model learned from get their saved out-of-fold scores instead (score_source
+"out_of_fold", no contributions); a split the model learned from is never scored in-sample. Labels are
+not needed to score. The valid report compares the valid articles' marks with their labels (news: the
+language models' vote; cook: the coders); test labels are never used here (E6a, once, on the frozen
+model).
+
+Deliverables (<NBD_DATA>/<dataset>/s6/, a new version on every run, each with its .md sidecar):
+    s6_predictions_v<n>.jsonl    article_id, split, score_source, scores, probabilities, pred_frames,
+                                 threshold, model_version, profile_version
+    s6_contributions_v<n>.jsonl  article_id, frame, score, axes (the `top_axes` largest |contribution|:
+                                 feature, axis_id, z, weight, contribution), rest (score minus the listed
+                                 axes), for each frame marked present
+    s6_contributions_full_v<n>.npz  with contributions: full, every article x frame x feature
+Report: output/<dataset>/s6/predict/valid_report.csv (per frame and ALL, as evaluation.csv).
+
+model_version (= profile_version: the profiles come from the same `frames` run) names the model file
+and its content: "<kind>-<first 10 hex of its sha256>".
+"""
+import hashlib
+import json
+
+import numpy as np
+import pandas as pd
+
+from common.config import log
+from steps.s6_frame_model.frames import FRAMES, evaluate, load_set, only_splits, settings
+
+KINDS = {"news": "ours", "cook": "cook_coders"}
+_CACHE = {}
+
+
+def predict_settings(cfg):
+    p = (cfg.get("frames") or {}).get("predict") or {}
+    out = {"splits": [str(x) for x in p.get("splits", ["valid", "test"])],
+           "contributions": str(p.get("contributions", "top")), "top_axes": int(p.get("top_axes", 20))}
+    if out["contributions"] not in ("top", "full"):
+        raise ValueError("frames.predict.contributions: top or full")
+    return out
+
+
+# ----------------------------------------------------------------------------- model ----
+def model_dir(dataset=None):
+    from common.paths import data_root
+    return data_root(dataset) / "s6" / "models"
+
+
+def load_model(kind=None, dataset=None):
+    """The final model as `frames` saved it, with its version and the probability fit."""
+    from common.paths import current_dataset
+    dataset = dataset or current_dataset()
+    kind = kind or KINDS[dataset]
+    path = model_dir(dataset) / f"{kind}.npz"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found: run `python -m steps.s6_frame_model.run frames` first")
+    z = np.load(path, allow_pickle=False)
+    m = {k: z[k] for k in z.files}
+    m["meta"] = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    m["kind"], m["dataset"] = kind, dataset
+    m["version"] = f"{kind}-{hashlib.sha256(path.read_bytes()).hexdigest()[:10]}"
+    if not m["meta"].get("fit_splits") or "article_ids" not in m:
+        raise RuntimeError(f"{path} predates Plan F (no fit_splits or article ids): rerun `frames`")
+    m["features"] = [tuple(f.split(":", 1)) for f in m["meta"]["features"]]    # (feature, axis_id)
+    m["a"], m["b"] = calibrate(m["train_scores"], m["train_labels"], m["ok"])
+    return m
+
+
+def calibrate(S, Y, ok):
+    """Per frame, a one-dimensional logistic fit of the label on the out-of-fold score (a, b)."""
+    from sklearn.linear_model import LogisticRegression
+    a, b = np.full(len(ok), np.nan), np.full(len(ok), np.nan)
+    for k in range(len(ok)):
+        s, y = S[:, k], Y[:, k]
+        keep = ~np.isnan(s)
+        if ok[k] and 0 < y[keep].sum() < keep.sum():
+            lr = LogisticRegression(C=1e6, max_iter=1000).fit(s[keep, None], y[keep])
+            a[k], b[k] = lr.coef_[0, 0], lr.intercept_[0]
+    return a, b
+
+
+def features(m, article_ids):
+    """The model's features for these articles, in the model's column order (from S5)."""
+    from steps.s5_microframe import load_scores
+    out = np.zeros((len(article_ids), len(m["features"])))
+    for feat in ("bias", "intensity"):
+        cols = [j for j, (f, _) in enumerate(m["features"]) if f == feat]
+        if cols:
+            sc = load_scores(article_ids=article_ids, axis_ids=[m["features"][j][1] for j in cols], feature=feat,
+                             dataset=m["dataset"])
+            out[:, cols] = sc[feat]
+    return out
+
+
+def standardize(m, X):
+    return (np.asarray(X, dtype=np.float64) - m["mu"]) / m["sd"]
+
+
+def scores(m, Z):
+    S = Z @ m["weights"].T
+    S[:, ~m["ok"]] = np.nan
+    return S
+
+
+def probabilities(m, S):
+    with np.errstate(over="ignore", invalid="ignore"):
+        return 1 / (1 + np.exp(-(m["a"][None, :] * S + m["b"][None, :])))
+
+
+def marks(m, S):
+    return np.nan_to_num(S, nan=-np.inf) >= m["cutoff"][None, :]
+
+
+def _r(x, n=6):
+    return None if x is None or not np.isfinite(x) else round(float(x), n)
+
+
+# ------------------------------------------------------------------------------- run ----
+def run_predict(cfg):
+    from common.io import write_jsonl, write_sidecar
+    from common.paths import data_path, latest_version
+    from steps.s2_preprocess import load_articles
+    from steps.s5_microframe import load_scores
+
+    s, ps = settings(cfg), predict_settings(cfg)
+    dataset = cfg.dataset
+    m = load_model(dataset=dataset)
+    fit = set(m["meta"]["fit_splits"])
+    split_of = {a["article_id"]: a["split"] for a in load_articles(dataset=dataset)}
+    scored = load_scores(axis_ids=[m["features"][0][1]], feature="bias", dataset=dataset)["article_ids"]
+    ids = [a for a in scored if split_of.get(a) in ps["splits"]]
+    if not ids:
+        raise RuntimeError(f"{dataset}: no scored articles in the splits {ps['splits']}")
+    oof_row = {a: i for i, a in enumerate(m["article_ids"])}
+    from_oof = np.array([split_of[a] in fit and a in oof_row for a in ids])
+    log.info("%s: %d articles in %s with %s (%s; learned from %s); %d get their out-of-fold scores",
+             dataset, len(ids), "/".join(ps["splits"]), m["kind"], m["version"], "/".join(sorted(fit)),
+             int(from_oof.sum()))
+
+    Z = standardize(m, features(m, ids))
+    S = scores(m, Z)
+    if from_oof.any():
+        S[from_oof] = m["train_scores"][[oof_row[a] for a, f in zip(ids, from_oof) if f]]
+    P, Pr = marks(m, S), probabilities(m, S)
+
+    out_dir = data_path("s6", "x", 1, dataset=dataset).parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        v = latest_version("s6", "predictions", dataset=dataset) + 1
+    except FileNotFoundError:
+        v = 1
+    pred_rows = [{"article_id": a, "split": split_of[a], "score_source": "out_of_fold" if f else "held_out",
+                  "scores": {fr: _r(S[i, k]) for k, fr in enumerate(FRAMES)},
+                  "probabilities": {fr: _r(Pr[i, k], 4) for k, fr in enumerate(FRAMES)},
+                  "pred_frames": [fr for k, fr in enumerate(FRAMES) if P[i, k]],
+                  "threshold": m["meta"]["threshold"], "model_version": m["version"], "profile_version": m["version"]}
+                 for i, (a, f) in enumerate(zip(ids, from_oof))]
+    pred_path = data_path("s6", "predictions", v, dataset=dataset)
+    write_jsonl(pred_path, pred_rows)
+
+    con_rows, held = [], np.flatnonzero(~from_oof)
+    W, feats = m["weights"], m["features"]
+    for i in held:
+        for k in np.flatnonzero(P[i]):
+            c = Z[i] * W[k]
+            top = np.argsort(-np.abs(c))[:ps["top_axes"]]
+            con_rows.append({"article_id": ids[i], "frame": FRAMES[k], "score": _r(S[i, k]),
+                             "axes": [{"feature": feats[j][0], "axis_id": feats[j][1], "z": _r(Z[i, j], 4),
+                                       "weight": _r(W[k, j]), "contribution": _r(c[j])} for j in top],
+                             "rest": _r(S[i, k] - c[top].sum()), "model_version": m["version"]})
+    con_path = data_path("s6", "contributions", v, dataset=dataset)
+    write_jsonl(con_path, con_rows)
+    if ps["contributions"] == "full":
+        np.savez_compressed(data_path("s6", "contributions_full", v, "npz", dataset=dataset),
+                            article_ids=np.array([ids[i] for i in held], dtype=str), frames=np.array(FRAMES),
+                            features=np.array([f"{f}:{a}" for f, a in feats]),
+                            contributions=(Z[held, None, :] * W[None, :, :]).astype(np.float32))
+
+    report = _valid_report(cfg, s, m, ids, S, P)
+    n_split = pd.Series([split_of[a] for a in ids]).value_counts().to_dict()
+    params = {"dataset": dataset, "model": m["kind"], "model_version": m["version"],
+              "model_fit_splits": sorted(fit), "model_articles": m["meta"]["articles"],
+              "essence": m["meta"]["essence"], "threshold": m["meta"]["threshold"], "splits": ps["splits"],
+              "articles_per_split": n_split, "top_axes": ps["top_axes"], "contributions": ps["contributions"]}
+    checks = [f"{len(ids)} articles, each with all {len(FRAMES)} frames' scores and probabilities",
+              f"{int(from_oof.sum())} articles in a split the model learned from: out-of-fold scores, no contributions",
+              "contributions: the listed axes plus rest equal the score (tests/test_predict.py)",
+              "test labels not used"]
+    if report is not None:
+        allr = report.iloc[-1]
+        checks.append(f"valid: mean AUC {allr['auc']:.4f}, micro-F1 {allr['f1']:.4f} ({int(allr['articles'])} articles)")
+    write_sidecar(pred_path, params=params, n_rows=len(pred_rows), checks=checks,
+                  notes="Scores and marks of S6's final model for articles it did not learn from (Plan F).")
+    write_sidecar(con_path, params=params, n_rows=len(con_rows), checks=checks[2:3],
+                  notes="Per article and frame marked present: the axes contributing most to the frame score.")
+    log.info("Saved %s (%d articles) and %s (%d rows)", pred_path.name, len(pred_rows), con_path.name, len(con_rows))
+    return pred_rows
+
+
+def _valid_report(cfg, s, m, ids, S, P):
+    """Valid articles only: their marks against their labels (evaluation.csv's columns)."""
+    pos = {a: i for i, a in enumerate(ids)}
+    D = only_splits(load_set(cfg, s, cfg.dataset), ["valid"])
+    D = {k: D[k] for k in ("ids", "Y")}
+    keep = [j for j, a in enumerate(D["ids"]) if a in pos]
+    if not keep:
+        log.info("No labelled valid articles among the predictions: no valid report")
+        return None
+    rows_i = [pos[D["ids"][j]] for j in keep]
+    Y = D["Y"][keep]
+    ev = pd.DataFrame(evaluate(Y, S[rows_i], P[rows_i], np.random.default_rng(s["seed"]), s["eval_bootstrap"]))
+    ev.insert(0, "frame", FRAMES + ["ALL"])
+    ev.insert(1, "model_version", m["version"])
+    out = cfg.step_dir("frames") / "predict"
+    out.mkdir(exist_ok=True)
+    ev.round(4).to_csv(out / "valid_report.csv", index=False, encoding="utf-8-sig")
+    allr = ev.iloc[-1]
+    log.info("Valid (%d articles): mean AUC %.4f, micro-F1 %.4f", len(keep), allr["auc"], allr["f1"])
+    return ev
+
+
+# --------------------------------------------------------------------- public interface ----
+def load_predictions(model_version=None, dataset=None, version=None):
+    from common.io import read_jsonl
+    from common.paths import data_path, latest_version
+    v = version or latest_version("s6", "predictions", dataset=dataset)
+    rows = read_jsonl(data_path("s6", "predictions", v, dataset=dataset))
+    return [r for r in rows if model_version is None or r["model_version"] == model_version]
+
+
+def predict(microframe, dataset=None):
+    """One article: microframe = {"bias": {axis_id: value}, "intensity": {...}} (intensity only
+    for a bias_intensity model; a flat {axis_id: value} is read as bias). Returns scores,
+    probabilities, pred_frames, contribution ({frame: {"<feature>:<axis_id>": value}}, every frame
+    with an essence; each frame's contributions sum to its score) and model_version."""
+    from common.paths import current_dataset
+    dataset = dataset or current_dataset()
+    if dataset not in _CACHE:
+        _CACHE[dataset] = load_model(dataset=dataset)
+    m = _CACHE[dataset]
+    mf = microframe if ("bias" in microframe and isinstance(microframe["bias"], dict)) else {"bias": microframe}
+    missing = [f"{f}:{a}" for f, a in m["features"] if a not in mf.get(f, {})]
+    if missing:
+        raise KeyError(f"microframe lacks {len(missing)} of the model's features, e.g. {missing[:3]}")
+    z = standardize(m, [[mf[f][a] for f, a in m["features"]]])
+    S = scores(m, z)
+    P, Pr = marks(m, S), probabilities(m, S)
+    names = [f"{f}:{a}" for f, a in m["features"]]
+    return {"scores": {fr: _r(S[0, k]) for k, fr in enumerate(FRAMES)},
+            "probabilities": {fr: _r(Pr[0, k], 4) for k, fr in enumerate(FRAMES)},
+            "pred_frames": [fr for k, fr in enumerate(FRAMES) if P[0, k]],
+            "contribution": {fr: dict(zip(names, (z[0] * m["weights"][k]).tolist()))
+                             for k, fr in enumerate(FRAMES) if m["ok"][k]},
+            "model_version": m["version"]}
+
+
+__all__ = ["run_predict", "load_predictions", "predict", "load_model"]

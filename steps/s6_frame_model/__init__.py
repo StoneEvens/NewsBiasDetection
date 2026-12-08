@@ -8,10 +8,12 @@ from __future__ import annotations
 
 
 from steps.s6_frame_model.frames import run_compare, run_frames
+from steps.s6_frame_model.predict import load_predictions as _load_predictions
+from steps.s6_frame_model.predict import predict as _predict
+from steps.s6_frame_model.predict import run_predict
 
-# 樣貌、判斷結果、解釋的儲存格式待定案（協作規範 S6 待定案問題）。
-# 原型的結果在 output/<dataset>/s6/（models/*.npz、frame_profiles、evaluation），
-# 下面三個介面在下一步（原型的 step 9：全部文章的框架分數）實作。
+# 結果在 output/<dataset>/s6/：models/<名稱>.npz + .json（只用 train 學，Plan F）、frame_profiles、evaluation；
+# 判斷結果（step 9，Plan F）：s6_predictions_v<版本>.jsonl 與 s6_contributions_v<版本>.jsonl（各有 .md 說明檔）。
 
 
 def load_profiles(profile_version: int | None = None):
@@ -19,18 +21,20 @@ def load_profiles(profile_version: int | None = None):
     raise NotImplementedError("S6 定案後實作")
 
 
-def load_predictions(model_version: int | None = None) -> list[dict]:
-    """判斷結果：article_id、split、scores、pred_frames、threshold、model_version、profile_version。"""
-    raise NotImplementedError("S6 定案後實作")
+def load_predictions(model_version: str | None = None, dataset: str | None = None) -> list[dict]:
+    """判斷結果：article_id、split、score_source、scores、probabilities、pred_frames、threshold、
+    model_version、profile_version。model_version：只要這個模型的（None = 最新一版交付檔的全部）。"""
+    return _load_predictions(model_version=model_version, dataset=dataset)
 
 
-def predict(microframe):
-    """全組共用介面：輸入一篇文章的 microframe，輸出 scores、pred_frames、contribution。
+def predict(microframe, dataset: str | None = None) -> dict:
+    """全組共用介面：輸入一篇文章的 microframe，輸出 scores、probabilities、pred_frames、contribution。
 
-    contribution：每個框架 × 每條軸 × feature 的貢獻；同一篇、同一框架的貢獻加總
-    必須等於該框架分數（E6b 會檢查）。參數與回傳的資料結構由負責人定案後補上。
+    microframe：{"bias": {axis_id: 分數}, "intensity": {...}}（只有 bias 時也可直接給 {axis_id: 分數}）。
+    contribution：{框架: {"<feature>:<axis_id>": 貢獻}}，每個有 essence 的框架；同一篇、同一框架的貢獻
+    加總等於該框架分數（E6b 會檢查）。模型是 S6 的最終模型（news：ours；cook：cook_coders）。
     """
-    raise NotImplementedError("S6 定案後實作")
+    return _predict(microframe, dataset=dataset)
 
 
-__all__ = ["run_frames", "run_compare", "load_profiles", "load_predictions", "predict"]
+__all__ = ["run_frames", "run_compare", "run_predict", "load_profiles", "load_predictions", "predict"]

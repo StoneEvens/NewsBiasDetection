@@ -59,6 +59,13 @@ within-topic d, label-shuffle q values, words driving the lean, the hand check),
 profile_check.csv carry over; frame_profiles.csv adds d on ours, d pooled and the detection
 weights of the final model.
 
+Training articles only (`fit_splits`, default train; decided 8 Dec, Plan F): S2's split is kept from
+the start. On our articles S6 reads only the articles in fit_splits, so design B's k-fold, the `ours`
+model, the profiles, design C and the halves never see a valid or test article (their language-model
+labels stay in S4 for the evaluation, E6a). Every final model is fitted on fit_splits only (Cook's
+`cook_coders` on Cook's train articles); design A keeps Cook's own split (train + valid -> test) and
+Cook's profiles and hand check describe all of Cook's coded articles.
+
 Final models (`final_models`): ours (models' labels, design B's axes) for step 9 and cook_coders
 (coders' labels, design A's axes) as the check; pooled (Cook + ours) only on request. Design A is
 also scored against each of Cook's coders beside their agreement with each other (coders.csv). Saved: standardization, essences, detection weights,
@@ -162,6 +169,32 @@ def load_set(cfg, s, dataset):
     log.info("%s: %d scored articles with labels (of %d scored, %d labelled)", dataset, len(ids),
              len(sc["article_ids"]), len(labels))
     return out
+
+
+def only_splits(D, splits):
+    """The articles of D in the given splits (every per-article field cut the same way)."""
+    keep = np.isin(D["split"], splits)
+    out = dict(D)
+    for k in ("Y", "B", "I", "split", "c1", "c2"):
+        if k in D:
+            out[k] = D[k][keep]
+    for k in ("ids", "tokens", "groups"):
+        out[k] = [x for x, y in zip(D[k], keep) if y]
+    out["docs"] = D["docs"][keep].reset_index(drop=True)
+    return out
+
+
+def fit_articles(cfg_s, D, dataset):
+    """news: only the articles in fit_splits (logged); cook: unchanged (design A keeps Cook's split)."""
+    if dataset != "news":
+        return D
+    n = len(D["ids"])
+    D = only_splits(D, cfg_s["fit_splits"])
+    log.info("%s: %d of %d labelled articles in %s (valid and test left out)", dataset, len(D["ids"]), n,
+             "/".join(cfg_s["fit_splits"]))
+    if not len(D["ids"]):
+        raise RuntimeError(f"{dataset}: no articles in the splits {cfg_s['fit_splits']}")
+    return D
 
 
 def as_group_matrix(groups):
@@ -568,7 +601,8 @@ def settings(cfg):
          "blend_k": f.get("blend_k", "estimate"),
          "axis_sets": {str(k).upper(): v for k, v in (f.get("axis_sets") or {}).items() if v},
          "final_models": [str(m) for m in f.get("final_models", ["pooled", "cook_coders"])],
-         "explain_top": int(f.get("explain_top", 20))}
+         "explain_top": int(f.get("explain_top", 20)),
+         "fit_splits": [str(x) for x in f.get("fit_splits", ["train"])]}
     if s["essence"] not in ESSENCES:
         raise ValueError(f"frames.essence must be one of {', '.join(ESSENCES)}")
     if s["blend_k"] != "estimate":
@@ -577,6 +611,8 @@ def settings(cfg):
         raise ValueError("frames.axis_sets: keys A, B and/or C")
     if not set(s["final_models"]) <= {"ours", "cook_coders", "pooled"} or not s["final_models"]:
         raise ValueError("frames.final_models: ours, cook_coders and/or pooled")
+    if not s["fit_splits"] or "test" in s["fit_splits"]:
+        raise ValueError("frames.fit_splits: the splits S6 learns from (train, or train and valid); never test")
     if s["features"] not in ("bias", "bias_intensity"):
         raise ValueError("frames.features must be bias or bias_intensity")
     if s["threshold"] not in THRESHOLDS:
@@ -729,15 +765,17 @@ def _evaluate_designs(cfg, s, designs, C, O, W, rng, cols, out):
     return ev, summary, coder_rows, rnd_summary
 
 
-def _final_model(s, kind, X, Y, G, src, cidx, names, out):
+def _final_model(s, kind, X, Y, G, src, cidx, names, out, ids=None):
+    """ids: the training articles in row order (saved, so predictions can give them their
+    out-of-fold scores; Plan F)."""
     m, cut, S_oof = fit_full(X, Y, s, s["seed"], G)
     k_used = None if np.isnan(m.k) else round(float(m.k), 3)
     np.savez(out / "models" / f"{kind}.npz", mu=m.mu, sd=m.sd, essence=m.E, precision=m.precision,
              weights=m.W, ok=m.ok, cutoff=cut, share=Y.mean(0), train_scores=S_oof, train_labels=Y,
-             blend_weight=m.lam)
+             blend_weight=m.lam, article_ids=np.array(ids if ids is not None else [], dtype=str))
     log.info("Final model %s: %d articles, %d features, essence %s%s", kind, len(Y), X.shape[1], s["essence"],
              "" if k_used is None else f" (k = {k_used:.2f})")
-    meta = {"labels": src, "articles": int(len(Y)), "frames": FRAMES, "features": [names[j] for j in cidx],
+    meta = {"labels": src, "articles": int(len(Y)), "fit_splits": s["fit_splits"], "frames": FRAMES, "features": [names[j] for j in cidx],
             "essence": s["essence"], "blend_k": k_used,
             "blend_weight": dict(zip(FRAMES, np.round(m.lam, 4).tolist())),
             "threshold": s["threshold"], "cutoff": dict(zip(FRAMES, np.round(cut, 6).tolist())),
@@ -833,7 +871,7 @@ def run_frames(cfg, W=None):
     s = settings(cfg)
     rng = np.random.default_rng(s["seed"])
     dataset = cfg.dataset
-    D = load_set(cfg, s, dataset)
+    D = fit_articles(s, load_set(cfg, s, dataset), dataset)
     words, W = _prep(cfg, s, [D], W)
     axes = D["axes"]
     out = cfg.step_dir("frames")
@@ -871,7 +909,9 @@ def run_frames(cfg, W=None):
     model, cidx, k_used = None, cols[own], None
     if kind in s["final_models"]:
         src = "ours (language models)" if dataset == "news" else "Cook (coders)"
-        model, k_used = _final_model(s, kind, D["X"][:, cidx], D["Y"], D["groups"], src, cidx, names, out)
+        fit = np.isin(D["split"], s["fit_splits"])
+        model, k_used = _final_model(s, kind, D["X"][fit][:, cidx], D["Y"][fit], D["groups"][fit], src, cidx, names,
+                                     out, ids=[a for a, f in zip(D["ids"], fit) if f])
         top = essence_top(model.E, model.ok, [names[j] for j in cidx], axes, FRAMES, s["explain_top"],
                           reviewed_axes(cfg, s))
         top.to_csv(out / f"frame_essence_top{s['explain_top']}.csv", index=False, encoding="utf-8-sig")
@@ -879,7 +919,7 @@ def run_frames(cfg, W=None):
                  100 * top["reviewed"].mean() if len(top) else 0)
 
     desc = _profiles(cfg, s, D, model, cidx, words, rng, out, full=dataset == "cook")
-    info = {"dataset": dataset, "articles": int(len(D["Y"])), "frames": FRAMES, "features": s["features"],
+    info = {"dataset": dataset, "articles": int(len(D["Y"])), "fit_splits": s["fit_splits"], "frames": FRAMES, "features": s["features"],
             "settings": s, "designs": {d: DESIGNS[d] for d in designs},
             "features_per_design": {d: int(len(cols[d])) for d in designs}, "final_model": kind if model else None,
             "blend_k": k_used, "coders": coder_rows[-1] if coder_rows else None,
@@ -900,7 +940,7 @@ def run_compare(cfg, W=None):
     t0 = time.time()
     s = settings(cfg)
     rng = np.random.default_rng(s["seed"])
-    C, O = load_set(cfg, s, "cook"), load_set(cfg, s, "news")
+    C, O = load_set(cfg, s, "cook"), fit_articles(s, load_set(cfg, s, "news"), "news")
     if list(C["axes"]["axis_id"]) != list(O["axes"]["axis_id"]):
         raise RuntimeError("cook and news were scored on different axes; rerun cook's S5")
     words, W = _prep(cfg, s, [C, O], W)
@@ -933,11 +973,14 @@ def run_compare(cfg, W=None):
 
     k_used = None
     if "pooled" in s["final_models"]:
-        Xp, Yp = np.vstack([C["X"], O["X"]]), np.vstack([C["Y"], O["Y"]])
-        Gp = np.vstack([C["groups"], O["groups"]])
+        fc = np.isin(C["split"], s["fit_splits"])
+        Xp, Yp = np.vstack([C["X"][fc], O["X"]]), np.vstack([C["Y"][fc], O["Y"]])
+        Gp = np.vstack([C["groups"][fc], O["groups"]])
         _, k_used = _final_model(s, "pooled", Xp, Yp, Gp, "Cook (coders) + ours (models)",
-                                 np.arange(Xp.shape[1]), names, out)
-    info = {"cook_articles": int(len(C["Y"])), "news_articles": int(len(O["Y"])), "frames": FRAMES,
+                                 np.arange(Xp.shape[1]), names, out,
+                                 ids=[a for a, f in zip(C["ids"], fc) if f] + list(O["ids"]))
+    info = {"cook_articles": int(len(C["Y"])), "news_articles": int(len(O["Y"])), "fit_splits": s["fit_splits"],
+            "frames": FRAMES,
             "designs": {d: DESIGNS[d] for d in designs}, "evaluation": summary, "random_axes": rnd_summary,
             "halves": halves.set_index("frame")[["d_correlation", "thin"]].round(3).to_dict("index"),
             "pooled_blend_k": k_used, "minutes": round((time.time() - t0) / 60, 1)}

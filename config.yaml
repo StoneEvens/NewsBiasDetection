@@ -165,6 +165,14 @@ frames:
   axis_sets:               # axis file per design (subset of axes.file); empty = every scored axis
     A: "steps/s5_microframe/resources/axes/axes_zh_frame_provisional.csv"   # Cook's 217 articles carry ~145 axes at most
     B: "steps/s5_microframe/resources/axes/axes_zh_top1000.csv"
+  fit_splits: [train]      # S2's split, kept from the start (decided 8 Dec, Plan F): S6 learns only from
+                           # these articles; on ours, valid and test are left out of design B, the
+                           # profiles, design C and every final model (cook_coders: Cook's train only;
+                           # design A keeps Cook's train + valid -> test). Never test.
+  predict:                 # python -m steps.s6_frame_model.run predict (Plan F), after frames
+    splits: [valid, test]  # which articles to score; a split the model learned from gets out-of-fold scores
+    contributions: top     # top: the top_axes axes per article and frame marked | full: also every axis (npz)
+    top_axes: 20
   final_models: [ours, cook_coders]   # ours (models' labels, B's axes) for step 9; cook_coders (A's
                            # axes) as the check against human labels; pooled only on request
   explain_top: 20          # axes listed per frame in frame_essence_top20.csv, ranked by the essence
