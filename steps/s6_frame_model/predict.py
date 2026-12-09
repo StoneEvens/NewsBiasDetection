@@ -46,8 +46,10 @@ _CACHE = {}
 
 def predict_settings(cfg):
     p = (cfg.get("frames") or {}).get("predict") or {}
-    out = {"splits": [str(x) for x in p.get("splits", ["valid", "test"])],
+    out = {"model": str(p.get("model", "ours")), "splits": [str(x) for x in p.get("splits", ["valid", "test"])],
            "contributions": str(p.get("contributions", "top")), "top_axes": int(p.get("top_axes", 20))}
+    if out["model"] not in ("ours", "ours_context"):
+        raise ValueError("frames.predict.model: ours or ours_context")
     if out["contributions"] not in ("top", "full"):
         raise ValueError("frames.predict.contributions: top or full")
     return out
@@ -75,7 +77,12 @@ def load_model(kind=None, dataset=None):
     if not m["meta"].get("fit_splits") or "article_ids" not in m:
         raise RuntimeError(f"{path} predates Plan F (no fit_splits or article ids): rerun `frames`")
     m["features"] = [tuple(f.split(":", 1)) for f in m["meta"]["features"]]    # (feature, axis_id)
-    m["a"], m["b"] = calibrate(m["train_scores"], m["train_labels"], m["ok"])
+    if kind == "ours_context":           # Plan G: only the held training articles have honest scores
+        m["a"], m["b"] = m["cal_a"], m["cal_b"]
+        m["oof_ids"], m["oof_scores"] = [str(a) for a in m["held_ids"]], m["held_scores"]
+    else:
+        m["a"], m["b"] = calibrate(m["train_scores"], m["train_labels"], m["ok"])
+        m["oof_ids"], m["oof_scores"] = [str(a) for a in m["article_ids"]], m["train_scores"]
     return m
 
 
@@ -124,6 +131,38 @@ def marks(m, S):
     return np.nan_to_num(S, nan=-np.inf) >= m["cutoff"][None, :]
 
 
+def score_main(m, ids):
+    """ours: (standardized axis scores, frame scores) of these articles."""
+    Z = standardize(m, features(m, ids))
+    return Z, scores(m, Z), None
+
+
+def score_context(m, ids, tokens_of, top_words=10):
+    """ours_context: (readings, frame scores, per article {frame index: top words}) of these
+    articles; the readings are on the standardized axes, so reading . weights = score exactly."""
+    from steps.s5_microframe import load_words
+    from steps.s6_frame_model.context import base_from, kept_tokens, load_params, score_articles, word_scores_for
+    vocab, Sw = word_scores_for(m, m["meta"], load_words(dataset=m["dataset"]))
+    T = kept_tokens([tokens_of[a] for a in ids], vocab, [str(x) for x in m["modifiers"]])
+    dev = "cpu"
+    base = base_from(m, Sw, dev)
+    S, R, w, s = score_articles(load_params(m), T, np.arange(len(ids)), base, dev, details=True)
+    inv = {i: t for t, i in vocab.items()}
+    words = {}
+    for i in range(len(ids)):
+        lo, hi = T["start"][i], T["start"][i + 1]
+        content = T["kind"][lo:hi] == 0
+        tid = T["id"][lo:hi][content]
+        contrib = w[lo:hi][content, None] * s[lo:hi][content]          # tokens x frames
+        per = {}
+        for k in range(contrib.shape[1]):
+            tot = pd.Series(contrib[:, k]).groupby(tid).sum()
+            top = tot.reindex(tot.abs().sort_values(ascending=False).index[:top_words])
+            per[k] = [{"word": inv[int(j)], "contribution": _r(v)} for j, v in top.items()]
+        words[i] = per
+    return R, S, words
+
+
 def _r(x, n=6):
     return None if x is None or not np.isfinite(x) else round(float(x), n)
 
@@ -137,23 +176,31 @@ def run_predict(cfg):
 
     s, ps = settings(cfg), predict_settings(cfg)
     dataset = cfg.dataset
-    m = load_model(dataset=dataset)
+    kind = ps["model"] if dataset == "news" else KINDS[dataset]
+    m = load_model(kind, dataset=dataset)
     fit = set(m["meta"]["fit_splits"])
-    split_of = {a["article_id"]: a["split"] for a in load_articles(dataset=dataset)}
+    arts = {a["article_id"]: a for a in load_articles(dataset=dataset)}
+    split_of = {a: r["split"] for a, r in arts.items()}
     scored = load_scores(axis_ids=[m["features"][0][1]], feature="bias", dataset=dataset)["article_ids"]
     ids = [a for a in scored if split_of.get(a) in ps["splits"]]
+    learned_in = set(m["article_ids"]) - set(m["oof_ids"])     # ours_context: its 80%, never scored in-sample
+    dropped = sum(a in learned_in for a in ids)
+    ids = [a for a in ids if a not in learned_in]
     if not ids:
         raise RuntimeError(f"{dataset}: no scored articles in the splits {ps['splits']}")
-    oof_row = {a: i for i, a in enumerate(m["article_ids"])}
+    oof_row = {a: i for i, a in enumerate(m["oof_ids"])}
     from_oof = np.array([split_of[a] in fit and a in oof_row for a in ids])
-    log.info("%s: %d articles in %s with %s (%s; learned from %s); %d get their out-of-fold scores",
+    log.info("%s: %d articles in %s with %s (%s; learned from %s); %d get their %s scores%s",
              dataset, len(ids), "/".join(ps["splits"]), m["kind"], m["version"], "/".join(sorted(fit)),
-             int(from_oof.sum()))
+             int(from_oof.sum()), "held" if kind == "ours_context" else "out-of-fold",
+             f"; {dropped} it learned from left out" if dropped else "")
 
-    Z = standardize(m, features(m, ids))
-    S = scores(m, Z)
+    if kind == "ours_context":
+        Z, S, top_words = score_context(m, ids, {a: arts[a]["tokens"] for a in ids})
+    else:
+        Z, S, top_words = score_main(m, ids)
     if from_oof.any():
-        S[from_oof] = m["train_scores"][[oof_row[a] for a, f in zip(ids, from_oof) if f]]
+        S[from_oof] = m["oof_scores"][[oof_row[a] for a, f in zip(ids, from_oof) if f]]
     P, Pr = marks(m, S), probabilities(m, S)
 
     out_dir = data_path("s6", "x", 1, dataset=dataset).parent
@@ -162,7 +209,8 @@ def run_predict(cfg):
         v = latest_version("s6", "predictions", dataset=dataset) + 1
     except FileNotFoundError:
         v = 1
-    pred_rows = [{"article_id": a, "split": split_of[a], "score_source": "out_of_fold" if f else "held_out",
+    src = "held_training" if kind == "ours_context" else "out_of_fold"
+    pred_rows = [{"article_id": a, "split": split_of[a], "score_source": src if f else "held_out",
                   "scores": {fr: _r(S[i, k]) for k, fr in enumerate(FRAMES)},
                   "probabilities": {fr: _r(Pr[i, k], 4) for k, fr in enumerate(FRAMES)},
                   "pred_frames": [fr for k, fr in enumerate(FRAMES) if P[i, k]],
@@ -180,7 +228,8 @@ def run_predict(cfg):
             con_rows.append({"article_id": ids[i], "frame": FRAMES[k], "score": _r(S[i, k]),
                              "axes": [{"feature": feats[j][0], "axis_id": feats[j][1], "z": _r(Z[i, j], 4),
                                        "weight": _r(W[k, j]), "contribution": _r(c[j])} for j in top],
-                             "rest": _r(S[i, k] - c[top].sum()), "model_version": m["version"]})
+                             "rest": _r(S[i, k] - c[top].sum()), "model_version": m["version"],
+                             **({"words": top_words[i][k]} if top_words is not None else {})})
     con_path = data_path("s6", "contributions", v, dataset=dataset)
     write_jsonl(con_path, con_rows)
     if ps["contributions"] == "full":
@@ -190,13 +239,17 @@ def run_predict(cfg):
                             contributions=(Z[held, None, :] * W[None, :, :]).astype(np.float32))
 
     report = _valid_report(cfg, s, m, ids, S, P)
+    if kind != "ours" and report is not None:
+        _compare_valid(cfg, s, m, ids, S, P, report)
     n_split = pd.Series([split_of[a] for a in ids]).value_counts().to_dict()
     params = {"dataset": dataset, "model": m["kind"], "model_version": m["version"],
               "model_fit_splits": sorted(fit), "model_articles": m["meta"]["articles"],
               "essence": m["meta"]["essence"], "threshold": m["meta"]["threshold"], "splits": ps["splits"],
               "articles_per_split": n_split, "top_axes": ps["top_axes"], "contributions": ps["contributions"]}
     checks = [f"{len(ids)} articles, each with all {len(FRAMES)} frames' scores and probabilities",
-              f"{int(from_oof.sum())} articles in a split the model learned from: out-of-fold scores, no contributions",
+              f"{int(from_oof.sum())} articles in a split the model learned from: "
+              f"{'held' if kind == 'ours_context' else 'out-of-fold'} scores, no contributions"
+              + (f"; {dropped} articles it learned from left out" if dropped else ""),
               "contributions: the listed axes plus rest equal the score (tests/test_predict.py)",
               "test labels not used"]
     if report is not None:
@@ -226,10 +279,44 @@ def _valid_report(cfg, s, m, ids, S, P):
     ev.insert(1, "model_version", m["version"])
     out = cfg.step_dir("frames") / "predict"
     out.mkdir(exist_ok=True)
-    ev.round(4).to_csv(out / "valid_report.csv", index=False, encoding="utf-8-sig")
+    name = "valid_report.csv" if m["kind"] == "ours" else f"valid_report_{m['kind']}.csv"
+    ev.round(4).to_csv(out / name, index=False, encoding="utf-8-sig")
     allr = ev.iloc[-1]
-    log.info("Valid (%d articles): mean AUC %.4f, micro-F1 %.4f", len(keep), allr["auc"], allr["f1"])
+    log.info("Valid (%d articles, %s): mean AUC %.4f, micro-F1 %.4f", len(keep), m["kind"], allr["auc"], allr["f1"])
+    ev.attrs["valid_ids"], ev.attrs["Y"], ev.attrs["rows"] = [D["ids"][j] for j in keep], Y, rows_i
     return ev
+
+
+def _compare_valid(cfg, s, m, ids, S, P, report, n_boot=1000):
+    """Plan G's check: this model against ours on the same valid articles, paired bootstrap
+    (mean AUC, micro-F1) and per frame; predict/valid_compare.csv."""
+    from steps.s6_frame_model.frames import f1_score, mean_auc
+    vid, Y, rows = report.attrs["valid_ids"], report.attrs["Y"], report.attrs["rows"]
+    m0 = load_model("ours", dataset=m["dataset"])
+    _, S0, _ = score_main(m0, vid)
+    P0 = marks(m0, S0)
+    S1, P1 = S[rows], P[rows]
+    rng = np.random.default_rng(s["seed"])
+    da0, df0 = mean_auc(Y, S1) - mean_auc(Y, S0), f1_score(P1, Y) - f1_score(P0, Y)
+    da, dfs = [], []
+    for _ in range(n_boot):
+        i = rng.integers(0, len(Y), len(Y))
+        da.append(mean_auc(Y[i], S1[i]) - mean_auc(Y[i], S0[i]))
+        dfs.append(f1_score(P1[i], Y[i]) - f1_score(P0[i], Y[i]))
+    rows_out = [{"frame": "ALL", "articles": len(Y), "auc_ours": mean_auc(Y, S0), f"auc_{m['kind']}": mean_auc(Y, S1),
+                 "d_auc": da0, "d_auc_low": np.nanpercentile(da, 2.5), "d_auc_high": np.nanpercentile(da, 97.5),
+                 "f1_ours": f1_score(P0, Y), f"f1_{m['kind']}": f1_score(P1, Y), "d_f1": df0,
+                 "d_f1_low": np.nanpercentile(dfs, 2.5), "d_f1_high": np.nanpercentile(dfs, 97.5)}]
+    for k, fr in enumerate(FRAMES):
+        f0, f1 = f1_score(P0[:, k:k + 1], Y[:, k:k + 1]), f1_score(P1[:, k:k + 1], Y[:, k:k + 1])
+        rows_out.append({"frame": fr, "articles": len(Y), "with_frame": int(Y[:, k].sum()),
+                         "f1_ours": f0, f"f1_{m['kind']}": f1, "d_f1": f1 - f0})
+    out = cfg.step_dir("frames") / "predict"
+    pd.DataFrame(rows_out).round(4).to_csv(out / "valid_compare.csv", index=False, encoding="utf-8-sig")
+    log.info("Valid, %s against ours (%d articles): AUC %+.4f [%+.4f, %+.4f], F1 %+.4f [%+.4f, %+.4f]", m["kind"],
+             len(Y), da0, rows_out[0]["d_auc_low"], rows_out[0]["d_auc_high"], df0, rows_out[0]["d_f1_low"],
+             rows_out[0]["d_f1_high"])
+    return rows_out
 
 
 # --------------------------------------------------------------------- public interface ----
@@ -241,22 +328,32 @@ def load_predictions(model_version=None, dataset=None, version=None):
     return [r for r in rows if model_version is None or r["model_version"] == model_version]
 
 
-def predict(microframe, dataset=None):
-    """One article: microframe = {"bias": {axis_id: value}, "intensity": {...}} (intensity only
-    for a bias_intensity model; a flat {axis_id: value} is read as bias). Returns scores,
-    probabilities, pred_frames, contribution ({frame: {"<feature>:<axis_id>": value}}, every frame
-    with an essence; each frame's contributions sum to its score) and model_version."""
+def predict(microframe=None, dataset=None, tokens=None, model=None):
+    """One article. model ours (default; news) or cook_coders (cook): microframe = {"bias":
+    {axis_id: value}, "intensity": {...}} (intensity only for a bias_intensity model; a flat
+    {axis_id: value} is read as bias). model ours_context (Plan G): tokens = the article's S2
+    tokens instead (the reading needs its words). Returns scores, probabilities, pred_frames,
+    contribution ({frame: {"<feature>:<axis_id>": value}}, every frame with an essence; each frame's
+    contributions sum to its score) and model_version."""
     from common.paths import current_dataset
     dataset = dataset or current_dataset()
-    if dataset not in _CACHE:
-        _CACHE[dataset] = load_model(dataset=dataset)
-    m = _CACHE[dataset]
-    mf = microframe if ("bias" in microframe and isinstance(microframe["bias"], dict)) else {"bias": microframe}
-    missing = [f"{f}:{a}" for f, a in m["features"] if a not in mf.get(f, {})]
-    if missing:
-        raise KeyError(f"microframe lacks {len(missing)} of the model's features, e.g. {missing[:3]}")
-    z = standardize(m, [[mf[f][a] for f, a in m["features"]]])
-    S = scores(m, z)
+    kind = model or KINDS[dataset]
+    path = model_dir(dataset) / f"{kind}.npz"
+    key = (dataset, kind, path.stat().st_mtime_ns if path.exists() else None)   # a rerun of frames reloads
+    if key not in _CACHE:
+        _CACHE[key] = load_model(kind, dataset=dataset)
+    m = _CACHE[key]
+    if kind == "ours_context":
+        if tokens is None:
+            raise ValueError("ours_context reads the article's words: pass tokens (S2's token list)")
+        z, S, _ = score_context(m, ["_"], {"_": list(tokens)}, top_words=0)
+    else:
+        mf = microframe if ("bias" in microframe and isinstance(microframe["bias"], dict)) else {"bias": microframe}
+        missing = [f"{f}:{a}" for f, a in m["features"] if a not in mf.get(f, {})]
+        if missing:
+            raise KeyError(f"microframe lacks {len(missing)} of the model's features, e.g. {missing[:3]}")
+        z = standardize(m, [[mf[f][a] for f, a in m["features"]]])
+        S = scores(m, z)
     P, Pr = marks(m, S), probabilities(m, S)
     names = [f"{f}:{a}" for f, a in m["features"]]
     return {"scores": {fr: _r(S[0, k]) for k, fr in enumerate(FRAMES)},

@@ -66,6 +66,9 @@ labels stay in S4 for the evaluation, E6a). Every final model is fitted on fit_s
 `cook_coders` on Cook's train articles); design A keeps Cook's own split (train + valid -> test) and
 Cook's profiles and hand check describe all of Cook's coded articles.
 
+ours_context (Plan G; steps/s6_frame_model/context.py): ours with word weights and modifiers learned
+on the training split (main fixed), when final_models lists it.
+
 Final models (`final_models`): ours (models' labels, design B's axes) for step 9 and cook_coders
 (coders' labels, design A's axes) as the check; pooled (Cook + ours) only on request. Design A is
 also scored against each of Cook's coders beside their agreement with each other (coders.csv). Saved: standardization, essences, detection weights,
@@ -609,8 +612,10 @@ def settings(cfg):
         s["blend_k"] = float(s["blend_k"])
     if not set(s["axis_sets"]) <= set(DESIGNS):
         raise ValueError("frames.axis_sets: keys A, B and/or C")
-    if not set(s["final_models"]) <= {"ours", "cook_coders", "pooled"} or not s["final_models"]:
-        raise ValueError("frames.final_models: ours, cook_coders and/or pooled")
+    if not set(s["final_models"]) <= {"ours", "ours_context", "cook_coders", "pooled"} or not s["final_models"]:
+        raise ValueError("frames.final_models: ours, ours_context, cook_coders and/or pooled")
+    if "ours_context" in s["final_models"] and "ours" not in s["final_models"]:
+        raise ValueError("frames.final_models: ours_context is built on ours; list both")
     if not s["fit_splits"] or "test" in s["fit_splits"]:
         raise ValueError("frames.fit_splits: the splits S6 learns from (train, or train and valid); never test")
     if s["features"] not in ("bias", "bias_intensity"):
@@ -917,6 +922,10 @@ def run_frames(cfg, W=None):
         top.to_csv(out / f"frame_essence_top{s['explain_top']}.csv", index=False, encoding="utf-8-sig")
         log.info("Top %d axes per frame (by essence): %.0f%% reviewed", s["explain_top"],
                  100 * top["reviewed"].mean() if len(top) else 0)
+
+    if dataset == "news" and model is not None and "ours_context" in s["final_models"]:
+        from steps.s6_frame_model.context import fit_context      # Plan G: word weights and modifiers
+        fit_context(cfg, s, D, model, cidx, names, words, out)
 
     desc = _profiles(cfg, s, D, model, cidx, words, rng, out, full=dataset == "cook")
     info = {"dataset": dataset, "articles": int(len(D["Y"])), "fit_splits": s["fit_splits"], "frames": FRAMES, "features": s["features"],
