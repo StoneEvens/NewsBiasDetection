@@ -37,6 +37,7 @@ tools/
 worklog/             每段工作的細節紀錄（AI 收工時寫）
 decisions/           定案的決策紀錄
 docs/ai/             聊天介面用的專案指令
+docs/plans/          完成的計畫（R、C、D、E、F、G）與結果
 tests/               共用層與步驟介面的測試
 ```
 
@@ -80,7 +81,7 @@ python -m steps.s6_frame_model.run   # 只跑一個步驟
 執行順序依資料而不是步驟編號：load（S1）、clean、segment（S2）、embed、score（S5）、cook（S4）、topics（S3）、llm_labels（S4）、frames（S6）。
 每一部分的輸出在 `output/<步驟>/`（見 `common/config.py` 的 `STEP_DIRS`），快取（斷詞、向量、語言模型答案）也在那裡，重跑只算新的部分。
 
-原型（所有試驗、`docs/plans/`）保留在分支 `framing-analysis` 的 tag `prototype-2026-11-24`；程式註解裡的 “Plan N” 指那裡的 `docs/plans/`。
+原型（所有試驗、`docs/plans/`）保留在分支 `framing-analysis` 的 tag `prototype-2026-11-24`；程式註解裡的 “Plan N”（數字）指那裡的 `docs/plans/`。重建之後的計畫（字母，如 Plan G）在這裡的 `docs/plans/`。
 
 ## 交付一個步驟
 
