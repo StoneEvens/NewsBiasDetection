@@ -11,6 +11,6 @@
 | s3 主題分類 | 士瑋 | 11/22 | 完成：CAP 主要議題，gpt-oss-20b 與 gemma-4-31B-it 雙模型，一致 70.6%（D-020），契約檢查通過 | `s3_topics_v1`（186,327 篇） | 2026-11-26_s3_士瑋_cap-topics | 無 |
 | s4 框架標注 | 襄茗（S4a、S4b 統籌） | v0 11/25、11/28、11/29 | 原型完成：9,850 篇模型標籤、Cook 274 篇 | `output/s4/` | 2026-11-24_s4_棨翔_prototype-handoff | 等彥勳定契約欄位（D-017） |
 | s5 microframe | 棨翔 | 11/20、11/25 | 完成：交付檔 D-023 加詞層級檔（D-026）；news 10,916 篇、cook 274 篇（用 news 的尺度，D-028） | `s5_*_v1`（`axes_zh_v2-eaddb39a`） | 2026-12-04_all_棨翔_cook-dataset | 士瑋的全量要補 `s5_vocabulary`、`s5_word_scores` |
-| s6 框架樣貌與判斷 | 棨翔 | 12/10 | 只用 train 學（Plan F）；預設 ours_context（字詞權重與修飾詞，Plan G）：valid 2,182 篇 AUC 0.9332、F1 0.725（ours 0.9284、0.709）；`predict()` 完成 | `output/<資料集>/s6/models/`、`s6_predictions_v<n>`、`s6_contributions_v<n>` | 2026-12-10_s6_棨翔_predict-context | 伺服器上重跑 frames、predict |
+| s6 框架樣貌與判斷 | 棨翔 | 12/10 | 只用 train 學（Plan F）；預設 ours_context（字詞權重與修飾詞，Plan G）；全量 valid 38,024 篇 AUC 0.9458、F1 0.754（ours 0.9394、0.742）；`predict()` 完成 | `output/<資料集>/s6/models/`、`s6_predictions_v2`、`s6_contributions_v2` | 2026-12-10_s6_棨翔_predict-full-data | 無；伺服器沒有 GPU，ours_context 在棨翔電腦上訓練 |
 | s7 評估工具 | 建幃（與士瑋） | 第一版 11/24 | E1/E2/E4/E6c 可跑；E2 已跑正式 S3 全量 186,327 篇，共識率 70.62%，α 0.6504，六列指標契約通過 | E2 全量 result_v1、E4 result_v3；E6c 合成範例 result_v1 | 2026-12-03_s7_建幃_e2-full-s3 | E2 結果已存本機，待人工上傳；E4/E6c 等上游新版資料或模型輸出；一般 E6a 未接線 |
 | s8 媒體框架分析 | 全組 | 12/9 | 未開始 | 無 | 2026-11-24_s8_棨翔_next | 等 S6 的 `predict()` |

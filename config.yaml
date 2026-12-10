@@ -182,6 +182,8 @@ frames:
     patience: 8
     held_share: 0.2        # of the training articles: early stopping, lambda, cut-offs, probabilities
     device: auto           # auto (cuda when available) | cpu | cuda
+    max_batch_tokens: 20000  # a batch is processed in pieces of at most this many tokens (same results;
+                           # lower it if the GPU runs out of memory)
   final_models: [ours, ours_context, cook_coders]   # ours (models' labels, B's axes); ours_context (Plan G, the
                            # default since 10 Dec: ours + word weights and modifiers) for step 9; cook_coders (A's
                            # axes) as the check against human labels; pooled only on request

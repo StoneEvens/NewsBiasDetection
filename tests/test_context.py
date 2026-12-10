@@ -78,6 +78,32 @@ def test_gradients_reach_every_part():
         assert P[k].grad is not None and float(P[k].grad.abs().sum()) > 0, k
 
 
+def test_pieces_give_the_batch_gradient_and_scores():
+    """Splitting a batch by token count changes memory, not results."""
+    toks, vocab, mods, Sw, W, mu, sd, base, T = _toy(4, n_art=10)
+    arts = np.arange(10)
+    pieces = list(CX._pieces(T, arts, 70))
+    assert len(pieces) > 2 and np.array_equal(np.concatenate(pieces), arts)
+    Y = (np.random.default_rng(1).random((10, 3)) < 0.4).astype(int)
+    grads = []
+    for parts in ([arts], pieces):
+        P = CX.init_params(len(vocab), len(mods), Sw.shape[1], "cpu")
+        P["m"], P["omega"] = torch.tensor([0.5, -0.5]), 0.1 * torch.ones(len(vocab))
+        for x in P.values():
+            x.requires_grad_(True)
+        for part in parts:
+            B = CX.Batch(T, part, "cpu", Y)
+            lg = CX.forward(P, B, base)[0]
+            (torch.nn.functional.binary_cross_entropy_with_logits(lg, B.Y) * (B.n / 10)).backward()
+        grads.append({k: P[k].grad.clone() for k in P})
+    for k in grads[0]:
+        assert torch.allclose(grads[0][k], grads[1][k], atol=1e-6), k
+    P = CX.init_params(len(vocab), len(mods), Sw.shape[1], "cpu")
+    S1, _ = CX.score_articles(P, T, arts, base, "cpu")
+    S2, _ = CX.score_articles(P, T, arts, base, "cpu", max_tokens=70)
+    assert np.allclose(S1, S2, atol=1e-5)
+
+
 def test_fit_on_train_and_predict_valid_and_test(cfg):
     from common.io import read_jsonl
     from common.paths import data_path

@@ -38,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 from common.config import log
-from steps.s6_frame_model.frames import FRAMES, evaluate, load_set, only_splits, settings
+from steps.s6_frame_model.frames import FRAMES, evaluate, settings
 
 KINDS = {"news": "ours", "cook": "cook_coders"}
 _CACHE = {}
@@ -137,30 +137,34 @@ def score_main(m, ids):
     return Z, scores(m, Z), None
 
 
-def score_context(m, ids, tokens_of, top_words=10):
-    """ours_context: (readings, frame scores, per article {frame index: top words}) of these
-    articles; the readings are on the standardized axes, so reading . weights = score exactly."""
+def score_context(m, ids, tokens_of):
+    """ours_context: (readings, frame scores, details) of these articles; the readings are on the
+    standardized axes, so reading . weights = score exactly. details feed top_words()."""
     from steps.s5_microframe import load_words
     from steps.s6_frame_model.context import base_from, kept_tokens, load_params, score_articles, word_scores_for
     vocab, Sw = word_scores_for(m, m["meta"], load_words(dataset=m["dataset"]))
     T = kept_tokens([tokens_of[a] for a in ids], vocab, [str(x) for x in m["modifiers"]])
-    dev = "cpu"
-    base = base_from(m, Sw, dev)
-    S, R, w, s = score_articles(load_params(m), T, np.arange(len(ids)), base, dev, details=True)
-    inv = {i: t for t, i in vocab.items()}
-    words = {}
-    for i in range(len(ids)):
-        lo, hi = T["start"][i], T["start"][i + 1]
-        content = T["kind"][lo:hi] == 0
-        tid = T["id"][lo:hi][content]
-        contrib = w[lo:hi][content, None] * s[lo:hi][content]          # tokens x frames
-        per = {}
-        for k in range(contrib.shape[1]):
-            tot = pd.Series(contrib[:, k]).groupby(tid).sum()
-            top = tot.reindex(tot.abs().sort_values(ascending=False).index[:top_words])
-            per[k] = [{"word": inv[int(j)], "contribution": _r(v)} for j, v in top.items()]
-        words[i] = per
-    return R, S, words
+    base = base_from(m, Sw, "cpu")
+    S, R, w, s = score_articles(load_params(m), T, np.arange(len(ids)), base, "cpu", details=True)
+    return R, S, {"T": T, "w": w, "s": s, "vocab": vocab, "inv": None}
+
+
+def top_words(details, i, k, n=10):
+    """The n words adding most (in absolute value) to article i's frame k score: weight x the
+    word's frame score, summed over the word's occurrences."""
+    if details["inv"] is None:
+        details["inv"] = {j: t for t, j in details["vocab"].items()}
+    T = details["T"]
+    lo, hi = T["start"][i], T["start"][i + 1]
+    content = T["kind"][lo:hi] == 0
+    tid = T["id"][lo:hi][content]
+    if not len(tid):
+        return []
+    c = details["w"][lo:hi][content] * details["s"][lo:hi][content, k]
+    uniq, inv = np.unique(tid, return_inverse=True)
+    tot = np.bincount(inv, weights=c)
+    order = np.argsort(-np.abs(tot))[:n]
+    return [{"word": details["inv"][int(uniq[j])], "contribution": _r(tot[j])} for j in order]
 
 
 def _r(x, n=6):
@@ -179,8 +183,11 @@ def run_predict(cfg):
     kind = ps["model"] if dataset == "news" else KINDS[dataset]
     m = load_model(kind, dataset=dataset)
     fit = set(m["meta"]["fit_splits"])
-    arts = {a["article_id"]: a for a in load_articles(dataset=dataset)}
-    split_of = {a: r["split"] for a, r in arts.items()}
+    split_of, tokens_of = {}, {}
+    for r in load_articles(dataset=dataset):          # keep only what is needed (the text is large)
+        split_of[r["article_id"]] = r["split"]
+        if kind == "ours_context" and r["split"] in ps["splits"]:
+            tokens_of[r["article_id"]] = r["tokens"]
     scored = load_scores(axis_ids=[m["features"][0][1]], feature="bias", dataset=dataset)["article_ids"]
     ids = [a for a in scored if split_of.get(a) in ps["splits"]]
     learned_in = set(m["article_ids"]) - set(m["oof_ids"])     # ours_context: its 80%, never scored in-sample
@@ -196,9 +203,10 @@ def run_predict(cfg):
              f"; {dropped} it learned from left out" if dropped else "")
 
     if kind == "ours_context":
-        Z, S, top_words = score_context(m, ids, {a: arts[a]["tokens"] for a in ids})
+        Z, S, details = score_context(m, ids, tokens_of)
+        tokens_of.clear()
     else:
-        Z, S, top_words = score_main(m, ids)
+        Z, S, details = score_main(m, ids)
     if from_oof.any():
         S[from_oof] = m["oof_scores"][[oof_row[a] for a, f in zip(ids, from_oof) if f]]
     P, Pr = marks(m, S), probabilities(m, S)
@@ -229,7 +237,7 @@ def run_predict(cfg):
                              "axes": [{"feature": feats[j][0], "axis_id": feats[j][1], "z": _r(Z[i, j], 4),
                                        "weight": _r(W[k, j]), "contribution": _r(c[j])} for j in top],
                              "rest": _r(S[i, k] - c[top].sum()), "model_version": m["version"],
-                             **({"words": top_words[i][k]} if top_words is not None else {})})
+                             **({"words": top_words(details, i, k)} if details is not None else {})})
     con_path = data_path("s6", "contributions", v, dataset=dataset)
     write_jsonl(con_path, con_rows)
     if ps["contributions"] == "full":
@@ -238,7 +246,7 @@ def run_predict(cfg):
                             features=np.array([f"{f}:{a}" for f, a in feats]),
                             contributions=(Z[held, None, :] * W[None, :, :]).astype(np.float32))
 
-    report = _valid_report(cfg, s, m, ids, S, P)
+    report = _valid_report(cfg, s, m, ids, S, P, split_of)
     if kind != "ours" and report is not None:
         _compare_valid(cfg, s, m, ids, S, P, report)
     n_split = pd.Series([split_of[a] for a in ids]).value_counts().to_dict()
@@ -263,17 +271,28 @@ def run_predict(cfg):
     return pred_rows
 
 
-def _valid_report(cfg, s, m, ids, S, P):
+def valid_labels(dataset, ids, split_of):
+    """The labels of the valid articles among ids (news: the language models' vote, frames_all;
+    cook: the coders' final labels), as S6 reads them; (valid ids with a label, label matrix)."""
+    if dataset == "cook":
+        from steps.s4_frames import load_gold
+        lab = {r["article_id"]: r["final_frames"] for r in load_gold(dataset=dataset)}
+    else:
+        from steps.s4_frames import load_frames_llm
+        lab = {r["article_id"]: r["frames_all"] for r in load_frames_llm(dataset=dataset)}
+    vid = [a for a in ids if split_of.get(a) == "valid" and a in lab]
+    return vid, np.array([[f in lab[a] for f in FRAMES] for a in vid], dtype=int).reshape(len(vid), len(FRAMES))
+
+
+def _valid_report(cfg, s, m, ids, S, P, split_of):
     """Valid articles only: their marks against their labels (evaluation.csv's columns)."""
     pos = {a: i for i, a in enumerate(ids)}
-    D = only_splits(load_set(cfg, s, cfg.dataset), ["valid"])
-    D = {k: D[k] for k in ("ids", "Y")}
-    keep = [j for j, a in enumerate(D["ids"]) if a in pos]
-    if not keep:
+    vid, Y = valid_labels(cfg.dataset, ids, split_of)
+    if not vid:
         log.info("No labelled valid articles among the predictions: no valid report")
         return None
-    rows_i = [pos[D["ids"][j]] for j in keep]
-    Y = D["Y"][keep]
+    keep = vid
+    rows_i = [pos[a] for a in vid]
     ev = pd.DataFrame(evaluate(Y, S[rows_i], P[rows_i], np.random.default_rng(s["seed"]), s["eval_bootstrap"]))
     ev.insert(0, "frame", FRAMES + ["ALL"])
     ev.insert(1, "model_version", m["version"])
@@ -283,7 +302,7 @@ def _valid_report(cfg, s, m, ids, S, P):
     ev.round(4).to_csv(out / name, index=False, encoding="utf-8-sig")
     allr = ev.iloc[-1]
     log.info("Valid (%d articles, %s): mean AUC %.4f, micro-F1 %.4f", len(keep), m["kind"], allr["auc"], allr["f1"])
-    ev.attrs["valid_ids"], ev.attrs["Y"], ev.attrs["rows"] = [D["ids"][j] for j in keep], Y, rows_i
+    ev.attrs["valid_ids"], ev.attrs["Y"], ev.attrs["rows"] = vid, Y, rows_i
     return ev
 
 
@@ -346,7 +365,7 @@ def predict(microframe=None, dataset=None, tokens=None, model=None):
     if kind == "ours_context":
         if tokens is None:
             raise ValueError("ours_context reads the article's words: pass tokens (S2's token list)")
-        z, S, _ = score_context(m, ["_"], {"_": list(tokens)}, top_words=0)
+        z, S, _ = score_context(m, ["_"], {"_": list(tokens)})
     else:
         mf = microframe if ("bias" in microframe and isinstance(microframe["bias"], dict)) else {"bias": microframe}
         missing = [f"{f}:{a}" for f, a in m["features"] if a not in mf.get(f, {})]

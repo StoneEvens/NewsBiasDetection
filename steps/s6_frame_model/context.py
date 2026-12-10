@@ -24,6 +24,7 @@ kept tokens only, within one article.
 """
 import hashlib
 import json
+import time
 
 import numpy as np
 
@@ -39,7 +40,7 @@ def context_settings(cfg):
     return {"lambdas": [float(x) for x in c.get("lambdas", [0.0001, 0.001])], "lr": float(c.get("lr", 0.01)),
             "batch": int(c.get("batch_articles", 128)), "max_epochs": int(c.get("max_epochs", 100)),
             "patience": int(c.get("patience", 8)), "held_share": float(c.get("held_share", 0.2)),
-            "device": str(c.get("device", "auto"))}
+            "device": str(c.get("device", "auto")), "max_batch_tokens": int(c.get("max_batch_tokens", 20000))}
 
 
 def _torch():
@@ -183,6 +184,21 @@ def _batches(articles, size, rng=None):
         yield a[i:i + size]
 
 
+def _pieces(T, arts, max_tokens):
+    """A batch's articles in consecutive pieces of at most max_tokens kept tokens each (an article
+    longer than that is a piece of its own): same results, less memory at once."""
+    n_tok = T["start"][np.asarray(arts) + 1] - T["start"][np.asarray(arts)]
+    piece, used = [], 0
+    for a, k in zip(arts, n_tok):
+        if piece and used + k > max_tokens:
+            yield np.array(piece)
+            piece, used = [], 0
+        piece.append(a)
+        used += k
+    if piece:
+        yield np.array(piece)
+
+
 def train(T, fit, held, Y, base, n_vocab, n_mod, cs, lam, seed, dev):
     """Word weights and modifiers on the fit articles, early-stopped on the held ones."""
     torch = _torch()
@@ -200,8 +216,9 @@ def train(T, fit, held, Y, base, n_vocab, n_mod, cs, lam, seed, dev):
         tot = 0.0
         with torch.no_grad():
             for arts in _batches(held, cs["batch"]):
-                B = Batch(T, arts, dev, Y)
-                tot += float(loss(B, forward(params, B, base)[0])) * B.n
+                for part in _pieces(T, arts, cs["max_batch_tokens"]):
+                    B = Batch(T, part, dev, Y)
+                    tot += float(loss(B, forward(params, B, base)[0])) * B.n
         return tot / len(held)
 
     snap = lambda: {k: v.detach().clone() for k, v in P.items()}   # noqa: E731
@@ -209,14 +226,17 @@ def train(T, fit, held, Y, base, n_vocab, n_mod, cs, lam, seed, dev):
     best, best_epoch, since, epoch = snap(), 0, 0, 0
     opt = torch.optim.Adam(list(P.values()), lr=cs["lr"])
     rng = np.random.default_rng(seed)
+    t0 = time.time()
     for epoch in range(1, cs["max_epochs"] + 1):
         for arts in _batches(fit, cs["batch"], rng):
-            B = Batch(T, arts, dev, Y)
             opt.zero_grad()
-            reg = sum((P[k] ** 2).sum() for k in DECAYED)
-            (loss(B, forward(P, B, base)[0]) + lam * reg).backward()
+            for part in _pieces(T, arts, cs["max_batch_tokens"]):   # gradients add up to the batch's
+                B = Batch(T, part, dev, Y)
+                (loss(B, forward(P, B, base)[0]) * (B.n / len(arts))).backward()
+            (lam * sum((P[k] ** 2).sum() for k in DECAYED)).backward()
             opt.step()
         hl = held_loss(P)
+        log.info("    epoch %d: held loss %.5f (%.0f s)", epoch, hl, time.time() - t0)
         if hl < best_loss - 1e-5:
             best_loss, best, best_epoch, since = hl, snap(), epoch, 0
         else:
@@ -228,13 +248,13 @@ def train(T, fit, held, Y, base, n_vocab, n_mod, cs, lam, seed, dev):
                   "epochs_run": epoch}
 
 
-def score_articles(P, T, articles, base, dev, batch=256, details=False):
+def score_articles(P, T, articles, base, dev, batch=256, details=False, max_tokens=20000):
     """Scores (articles x frames) and readings (articles x axes); with details also the per-token
     word weights and frame scores (as numpy, token order as in T)."""
     torch = _torch()
     S, R, W8, Ws = [], [], [], []
     with torch.no_grad():
-        for arts in _batches(articles, batch):
+        for arts in (p for b in _batches(articles, batch) for p in _pieces(T, b, max_tokens)):
             sc, rd, w, s = forward(P, Batch(T, arts, dev), base)
             S.append(sc.cpu().numpy())
             R.append(rd.cpu().numpy())
@@ -292,13 +312,14 @@ def fit_context(cfg, s, D, main, cidx, names, words, out):
     S_main = main.score(X)
     a, b = logistic(S_main[fit], Y[fit], main.ok)
     base = Base(main.W, main.mu, main.sd, main.ok, a, b, Sw, dev)
-    log.info("ours_context: %d training articles (%d to learn on, %d held), %d words, %d modifiers, on %s",
-             n, len(fit), len(held), len(vocab_list), len(modifiers), dev)
+    log.info("ours_context: %d training articles (%d to learn on, %d held), %d words, %d modifiers, on %s "
+             "(at most %d tokens at once)", n, len(fit), len(held), len(vocab_list), len(modifiers), dev,
+             cs["max_batch_tokens"])
     torch.manual_seed(s["seed"])
     runs = [train(T, fit, held, Y, base, len(vocab_list), len(modifiers), cs, lam, s["seed"], dev)
             for lam in cs["lambdas"]]
     P, rec = min(runs, key=lambda r: r[1]["held_loss_best"])
-    S_held, _ = score_articles(P, T, held, base, dev)
+    S_held, _ = score_articles(P, T, held, base, dev, max_tokens=cs["max_batch_tokens"])
     cut = cutoffs(S_held, Y[held], s["threshold"], s["precision_target"], s["false_alarm"])
     ca, cb = logistic(S_held, Y[held], main.ok)
     Pn = {k: v.detach().cpu().numpy() for k, v in P.items()}
