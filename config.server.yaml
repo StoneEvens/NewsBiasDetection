@@ -1,0 +1,9 @@
+# The full run on the server (185k articles; 士瑋's S1 to S5, Plan D): only the settings that
+# differ from config.yaml.
+#   python -m steps.s5_microframe.run deliver --config config.server.yaml   (once: the word-level files)
+#   python run.py frames --config config.server.yaml
+# Data: <repo>/output/news/s1 .. s5 (or NBD_DATA/news/ when NBD_DATA is set).
+extends: config.yaml
+
+axes:
+  deliver_version: 2       # s5_*_v2: adds s5_vocabulary and s5_word_scores (D-026); 士瑋's v1 files stay
