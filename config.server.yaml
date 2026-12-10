@@ -7,3 +7,8 @@ extends: config.yaml
 
 axes:
   deliver_version: 2       # s5_*_v2: adds s5_vocabulary and s5_word_scores (D-026); 士瑋's v1 files stay
+
+embedding:
+  # 士瑋 embedded with a local copy of the model; the vector cache is named after its path
+  # (s5/embed/vectors/__home__wilson081__...). Only the cache's name: every word is cached already.
+  model: "/home/wilson081/proj/NewsBiasDetection-main/models/Qwen3-Embedding-4B"

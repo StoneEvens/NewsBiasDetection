@@ -1,0 +1,10 @@
+# The full data (185k articles) on 棨翔's PC: only the final models (ours, ours_context) and the
+# profiles. Design B's evaluation (with its 2,560-dimension mean-vector baseline) needs more RAM than
+# the PC has; the server ran it on the same data (12-08, kept in news/s6_server_1208).
+#   $env:NBD_DATA = "C:\Users\Steven\NewsBiasDetection\data\import\士瑋\output"
+#   python -m steps.s6_frame_model.run frames  --config config.full_local.yaml
+#   python -m steps.s6_frame_model.run predict --config config.full_local.yaml
+extends: config.server.yaml
+
+frames:
+  designs: []

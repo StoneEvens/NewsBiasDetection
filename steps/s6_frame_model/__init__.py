@@ -27,14 +27,15 @@ def load_predictions(model_version: str | None = None, dataset: str | None = Non
     return _load_predictions(model_version=model_version, dataset=dataset)
 
 
-def predict(microframe, dataset: str | None = None) -> dict:
+def predict(microframe=None, dataset: str | None = None, tokens=None, model: str | None = None) -> dict:
     """全組共用介面：輸入一篇文章的 microframe，輸出 scores、probabilities、pred_frames、contribution。
 
     microframe：{"bias": {axis_id: 分數}, "intensity": {...}}（只有 bias 時也可直接給 {axis_id: 分數}）。
     contribution：{框架: {"<feature>:<axis_id>": 貢獻}}，每個有 essence 的框架；同一篇、同一框架的貢獻
     加總等於該框架分數（E6b 會檢查）。模型是 S6 的最終模型（news：ours；cook：cook_coders）。
+    model="ours_context"（Plan G：字詞權重與修飾詞）時改給 tokens（S2 的斷詞結果），不用 microframe。
     """
-    return _predict(microframe, dataset=dataset)
+    return _predict(microframe, dataset=dataset, tokens=tokens, model=model)
 
 
 __all__ = ["run_frames", "run_compare", "run_predict", "load_profiles", "load_predictions", "predict"]

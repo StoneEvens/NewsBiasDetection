@@ -170,10 +170,22 @@ frames:
                            # profiles, design C and every final model (cook_coders: Cook's train only;
                            # design A keeps Cook's train + valid -> test). Never test.
   predict:                 # python -m steps.s6_frame_model.run predict (Plan F), after frames
+    model: ours_context    # ours (main) | ours_context (Plan G: + word weights and modifiers; default since 10 Dec)
     splits: [valid, test]  # which articles to score; a split the model learned from gets out-of-fold scores
     contributions: top     # top: the top_axes axes per article and frame marked | full: also every axis (npz)
     top_axes: 20
-  final_models: [ours, cook_coders]   # ours (models' labels, B's axes) for step 9; cook_coders (A's
+  context:                 # ours_context (Plan G): ours + word weights and modifiers, learned on train
+    lambdas: [0.0001, 0.001]   # decay, chosen on the held articles
+    lr: 0.01
+    batch_articles: 128
+    max_epochs: 100
+    patience: 8
+    held_share: 0.2        # of the training articles: early stopping, lambda, cut-offs, probabilities
+    device: auto           # auto (cuda when available) | cpu | cuda
+    max_batch_tokens: 20000  # a batch is processed in pieces of at most this many tokens (same results;
+                           # lower it if the GPU runs out of memory)
+  final_models: [ours, ours_context, cook_coders]   # ours (models' labels, B's axes); ours_context (Plan G, the
+                           # default since 10 Dec: ours + word weights and modifiers) for step 9; cook_coders (A's
                            # axes) as the check against human labels; pooled only on request
   explain_top: 20          # axes listed per frame in frame_essence_top20.csv, ranked by the essence
                            # alone (first final model)
