@@ -135,3 +135,17 @@ python -m unittest steps.s7_eval.test_topic_control_math steps.s7_eval.test_topi
 ```
 
 本機合成範例實跑的完整 JSON 已逐欄確認與 v2 相等，35 列 Metric 通過契約。尚未取得兩模型在真實新資料上的逐篇輸出，因此沒有新增正式 Topic Control 成績。
+
+## E5 原型：框架樣貌的信度與區辨效度（彥勳，2026-12-06）
+
+尚未接進 `NODES["E5"]` 與 `run.py`（由建幃決定門檻後接線）。方法、結果與注意事項見 `docs/evaluation/e5_profiles.md`。
+
+```bash
+python -m steps.s7_eval.e5_io --dataset cook --boot 500                     # Plan D 交付檔
+python -m steps.s7_eval.e5_io --pack output --dataset news --axes all --essence today --n 0 --split all --boot 100
+python -m pytest -q steps/s7_eval/test_e5_native.py tests/test_e5_matches_s6.py
+```
+
+- `e5_checks.py`：essence（與 S6 `Projection` 相同的 today、within_topic、blend，另寫一份以免 import S6 內部模組）、信度（bootstrap 與對半 Spearman-Brown）、區辨效度（essence cosine、gap、標籤共現 phi、控制共現後的相似度）。
+- `e5_io.py`：讀 Plan D 交付檔（只用各步驟公開的 `load_*`）或 2026-12-03 共用資料包，寫 `e5_frames.csv`、`e5_similarity.csv`、`e5_summary.json`。
+- `tests/test_e5_matches_s6.py` 檢查這裡的 essence 與 S6 一致；S6 改了 essence 的算法，這個測試會失敗，請同步 `e5_checks.py`。

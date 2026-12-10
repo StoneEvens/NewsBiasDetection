@@ -14,3 +14,5 @@
 目前進度看 repo 根目錄的 `STATUS.md`，細節看 `worklog/` 裡步驟代碼為 `s8` 的紀錄。
 
 每張圖附產生它的資料與程式，圖改了可以重畫。圖表依文件 design system：黑白灰、極簡。
+
+彥勳的論證鏈評估與媒體比較在 `yanxun/`（說明與結果：`docs/evaluation/logic_chain.md`）。
