@@ -29,6 +29,11 @@ HTTP：POST /analyze，JSON {"text": "...", "title": "...", "tokens": [...], "to
     s5/embed/vocabulary.txt、s5/score/word_scores.npy、s5/score/corpus_mean.npy、s5/score/axes.csv
     （或 S5 交付檔 s5_vocabulary、s5_word_scores，S5 的 load_words()）
     s6/models/<模型>.npz 與 .json（預設 pooled：Cook 人工標籤加我們的 LLM 標籤，論證鏈評估用的同一個）
+
+ours_context（S6 Plan G：字詞權重與修飾詞，12/16 起的最終模型；2026-12-17 加）：`--s6 <S6 資料夾>`
+指定模型檔所在，`--context-data <Plan D 版面的 NBD_DATA>` 給 S6 公開介面 `predict(tokens=..., model="ours_context")`
+讀 S5 詞層級檔與模型。分數與有無直接用 S6 的 predict()；解釋的軸位置用模型的讀法（字詞權重加權後的標準分數），
+帶動的詞依 exp(omega) x 次數加權（不含修飾詞的調整）；百分位用模型留下的 20% 訓練文章（held_scores）。
 """
 from __future__ import annotations
 
@@ -76,10 +81,13 @@ def _r(x, n=4):
 class ArticleAnalyzer:
     """載入一次（詞分數約 660MB，用 mmap 開啟，只讀文章用到的列），之後每篇幾十毫秒（不含斷詞）。"""
 
-    def __init__(self, model: str = DEFAULT_MODEL, root: str | Path | None = None, device: int | None = None):
+    def __init__(self, model: str = DEFAULT_MODEL, root: str | Path | None = None, device: int | None = None,
+                 s6_dir: str | Path | None = None, context_data: str | Path | None = None):
         self.root = Path(root) if root else base_root()
         self.model_name = model
         self.device = device
+        self.s6_dir = Path(s6_dir) if s6_dir else None
+        self.context_data = Path(context_data) if context_data else None
         self._load_s5()
         self._load_model(model)
 
@@ -102,7 +110,11 @@ class ArticleAnalyzer:
         self.s5_info = json.loads(info.read_text(encoding="utf-8")) if info else {}
 
     def _load_model(self, name):
-        npz, meta = _find(self.root, "s6", "models", f"{name}.npz"), _find(self.root, "s6", "models", f"{name}.json")
+        if self.s6_dir:
+            npz, meta = self.s6_dir / "models" / f"{name}.npz", self.s6_dir / "models" / f"{name}.json"
+            npz, meta = (npz if npz.exists() else None), (meta if meta.exists() else None)
+        else:
+            npz, meta = _find(self.root, "s6", "models", f"{name}.npz"), _find(self.root, "s6", "models", f"{name}.json")
         if not npz or not meta:
             raise FileNotFoundError(f"{self.root} 裡找不到 S6 模型 s6/models/{name}.npz 與 .json")
         m = np.load(npz)
@@ -119,7 +131,14 @@ class ArticleAnalyzer:
         self.mu, self.sd = m["mu"].astype(np.float64), m["sd"].astype(np.float64)
         self.essence, self.weights = m["essence"].astype(np.float64), m["weights"].astype(np.float64)
         self.ok, self.cutoff, self.share = m["ok"].astype(bool), m["cutoff"].astype(np.float64), m["share"]
-        self.train_scores, self.train_labels = m["train_scores"], m["train_labels"].astype(bool)
+        self.context = "omega" in m.files
+        if self.context:                     # ours_context：只有留下的 20% 訓練文章的分數是誠實的
+            self.omega = m["omega"].astype(np.float64)
+            self.train_scores, self.train_labels = m["held_scores"], m["held_labels"].astype(bool)
+            if self.context_data is None:
+                raise ValueError("ours_context 要給 context_data（Plan D 版面的 NBD_DATA，S6 predict() 讀模型與 S5 詞層級檔）")
+        else:
+            self.train_scores, self.train_labels = m["train_scores"], m["train_labels"].astype(bool)
         self._mu_f = self.corpus_mean[self.feat_cols]
         self._ax = self.axes.iloc[self.feat_cols].reset_index(drop=True)
 
@@ -185,6 +204,10 @@ class ArticleAnalyzer:
         score[~self.ok] = np.nan
         with np.errstate(invalid="ignore"):
             present = (score >= self.cutoff) & np.isfinite(score)
+        attn = None
+        if self.context:
+            z, score, present = self._context_scores(tokens)
+            attn = np.exp(self.omega[rows])          # 字詞權重（每個詞彙詞 exp(omega)，文章內再正規化）
 
         frames = []
         for k, f in enumerate(self.frames):
@@ -199,7 +222,7 @@ class ArticleAnalyzer:
                 "percentile": _r(pct, 3),     # 這篇分數高於多少比例的訓練文章（out-of-fold 分數）
                 "percentile_among_frame": _r(float((pos < score[k]).mean()), 3) if len(pos) and np.isfinite(score[k]) else None,
                 "base_rate": _r(self.share[k]),
-                "explanation": self._explain(k, z, rows, counts, S, top_axes, top_words) if self.ok[k] else None,
+                "explanation": self._explain(k, z, rows, counts, S, top_axes, top_words, attn) if self.ok[k] else None,
             })
         # 各框架的分數尺度不同，分數減門檻不能跨框架比；排序用「在有這個框架的訓練文章中贏過多少比例」
         order = sorted(range(len(frames)), key=lambda k: (
@@ -212,7 +235,8 @@ class ArticleAnalyzer:
         if present.sum() == 0:
             warnings.append("沒有框架超過門檻（訓練資料中約四分之一的無政策議題文章也是如此）")
         return {
-            "model": {"name": self.model_name, "labels": self.meta.get("labels"), "articles": self.meta.get("articles"),
+            "model": {"name": self.model_name, "version": getattr(self, "model_version", None),
+                      "labels": self.meta.get("labels"), "articles": self.meta.get("articles"),
                       "threshold": self.meta.get("threshold"), "essence": self.meta.get("essence"),
                       "axes": len(self.feat_cols), "axes_file_md5": self.s5_info.get("axis_file_md5")},
             "tokens": {"words": len(tokens), "vocabulary_words": n_vocab, "distinct_vocabulary_words": int(len(rows))},
@@ -223,18 +247,43 @@ class ArticleAnalyzer:
                     "以及這篇在同一條軸上的標準分數。essence 描述框架，不是模型判斷這篇的依據（12/6 會議）。",
         }
 
-    def _explain(self, k, z, rows, counts, S, top_axes, top_words):
-        """依 |essence| 取這個框架最強的軸；每條軸給 essence 偏向的一端、這篇的 z、是否同向，以及這篇裡把分數推向那一端最多的詞。"""
+    def _context_scores(self, tokens):
+        """ours_context：S6 公開介面 predict() 的分數與有無；讀法 z（字詞權重加權後的標準分數）由逐軸貢獻還原
+        （貢獻 = z_j x weights[k, j]，對所有框架做最小平方）。"""
+        from steps.s6_frame_model import predict as s6_predict
+        old = os.environ.get("NBD_DATA")
+        os.environ["NBD_DATA"] = str(self.context_data)
+        try:
+            r = s6_predict(tokens=list(tokens), model="ours_context", dataset="news")
+        finally:
+            if old is None:
+                os.environ.pop("NBD_DATA", None)
+            else:
+                os.environ["NBD_DATA"] = old
+        self.model_version = r["model_version"]
+        names = [f"bias:{a}" for a in self.feat_axes]
+        C = np.array([[r["contribution"][f][n] for n in names] if f in r["contribution"] else np.zeros(len(names))
+                      for f in self.frames])
+        W = self.weights
+        z = (C * W).sum(0) / np.maximum((W ** 2).sum(0), 1e-300)
+        score = np.array([r["scores"][f] if r["scores"][f] is not None else np.nan for f in self.frames], dtype=float)
+        present = np.array([f in r["pred_frames"] for f in self.frames])
+        return z, score, present
+
+    def _explain(self, k, z, rows, counts, S, top_axes, top_words, attn=None):
+        """依 |essence| 取這個框架最強的軸；每條軸給 essence 偏向的一端、這篇的 z、是否同向，以及這篇裡把分數推向那一端最多的詞。
+        attn（ours_context 的字詞權重）有給時，每個詞的推力依 exp(omega) x 次數加權。"""
         e = self.essence[k]
         idx = np.argsort(-np.abs(e))[:top_axes]
-        n = counts.sum()
+        wc = counts * attn if attn is not None else counts
+        n = wc.sum()
         out, agree_w = [], []
         for j in idx:
             a = self._ax.iloc[j]
             col = self.feat_cols[j]
             toward_right = e[j] > 0
             # 每個詞對 bias 偏離語料平均的貢獻：f(w) (s(w,a) - mu_a) / n，取往 essence 方向推的詞
-            d = counts * (S[:, col] - self._mu_f[j]) / n
+            d = wc * (S[:, col] - self._mu_f[j]) / n
             d = d if toward_right else -d
             best = np.argsort(-d)[:top_words]
             words = [{"word": self.vocab[rows[i]], "count": int(counts[i]), "push": _r(d[i], 5)} for i in best if d[i] > 0]
@@ -321,13 +370,15 @@ def main(argv=None):
     g.add_argument("--serve", action="store_true")
     p.add_argument("--title")
     p.add_argument("--title-first-line", action="store_true")
-    p.add_argument("--model", default=DEFAULT_MODEL, help="s6/models/ 底下的模型名稱（pooled、cook_coders、ours）")
+    p.add_argument("--model", default=DEFAULT_MODEL, help="s6/models/ 底下的模型名稱（pooled、cook_coders、ours、ours_context）")
+    p.add_argument("--s6", help="S6 資料夾（模型檔在 <s6>/models/）；預設在 NBD_DATA 找 s6/")
+    p.add_argument("--context-data", help="ours_context：Plan D 版面的 NBD_DATA（news/s5 詞層級檔、news/s6/models）")
     p.add_argument("--top", type=int, default=10, help="每個框架列幾條 essence 軸")
     p.add_argument("--device", type=int, help="CKIP 用的 GPU；-1 = CPU（預設有 CUDA 用 0，沒有用 CPU）")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     a = p.parse_args(argv)
-    analyzer = ArticleAnalyzer(a.model, device=a.device)
+    analyzer = ArticleAnalyzer(a.model, device=a.device, s6_dir=a.s6, context_data=a.context_data)
     if a.serve:
         import uvicorn
         uvicorn.run(create_app(analyzer), host=a.host, port=a.port)

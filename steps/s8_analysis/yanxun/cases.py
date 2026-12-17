@@ -76,13 +76,21 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--offline", action="store_true")
     p.add_argument("--model", default="pooled")
+    p.add_argument("--s6", help="S6 資料夾（模型檔在 <s6>/models/），例如 output/s6_no_topic")
+    p.add_argument("--context-data", help="ours_context：Plan D 版面的 NBD_DATA（見 article_api.py）")
+    p.add_argument("--root", help="資料包資料夾（S5 詞分數），預設 NBD_DATA 或 output/")
+    p.add_argument("--out", help="輸出資料夾，預設 <root>/s8/yanxun/cases")
+    p.add_argument("--doc", help="結果文件，預設 docs/evaluation/case_results.md")
     a = p.parse_args(argv)
 
-    out = base_root() / "s8" / "yanxun" / "cases"
+    root = Path(a.root) if a.root else base_root()
+    out = Path(a.out) if a.out else root / "s8" / "yanxun" / "cases"
     out.mkdir(parents=True, exist_ok=True)
+    store = root / "s8" / "yanxun" / "cases"                 # 全文只抓一次，各模型共用
+    store.mkdir(parents=True, exist_ok=True)
     cases = read_cases()
-    texts = fetch(cases, out, a.offline)
-    an = ArticleAnalyzer(a.model)
+    texts = fetch(cases, store, a.offline)
+    an = ArticleAnalyzer(a.model, root=root, s6_dir=a.s6, context_data=a.context_data)
     frames = sorted(FRAME_NAMES)
 
     results, art_rows, score_rows = {}, [], []
@@ -118,11 +126,12 @@ def main(argv=None):
             w = csv.DictWriter(f, fieldnames=list(rows[0]))
             w.writeheader()
             w.writerows(rows)
-    write_doc(cases, results, art_rows, an)
-    print(f"{len(results)} 篇；結果在 {out}，整理在 {DOC.relative_to(REPO_ROOT)}")
+    doc = Path(a.doc) if a.doc else DOC
+    write_doc(cases, results, art_rows, an, doc)
+    print(f"{len(results)} 篇；結果在 {out}，整理在 {doc}")
 
 
-def write_doc(cases, results, art_rows, an):
+def write_doc(cases, results, art_rows, an, doc=DOC):
     issues = list(dict.fromkeys(c["issue"] for c in cases))
     by_issue = {}
     for c in cases:
@@ -133,7 +142,7 @@ def write_doc(cases, results, art_rows, an):
          "由 `python -m steps.s8_analysis.yanxun.cases` 產生，不要手改。方法與每個數字的意思見 "
          "[single_article_method.md](single_article_method.md)。",
          "",
-         f"模型：S6 原型 `{an.model_name}`（{an.meta.get('labels')}，{an.meta.get('articles'):,} 篇，"
+         f"模型：S6 `{an.model_name}`（{an.meta.get('labels')}，{an.meta.get('articles'):,} 篇，"
          f"門檻規則 `{an.meta.get('threshold')}`）。個案清單：`steps/s8_analysis/yanxun/resources/cases.csv`，"
          f"{len(results)} 篇、{len(issues)} 個議題。全文從原網頁抓，沒經過 S2 清理；聯合報不在訓練資料裡。",
          "",
@@ -167,7 +176,7 @@ def write_doc(cases, results, art_rows, an):
     for r in art_rows:
         L.append(f'| {r["issue"]} | {r["outlet"]} | {r["title"]} | {r["pred_frames"]} | {r["top_frame"]} | '
                  f'{r["top_axes"]} | {r["top_agreement"]} | {r["top_words"]} |')
-    DOC.write_text("\n".join(L) + "\n", encoding="utf-8")
+    doc.write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 # 媒體藍綠立場與框架、microframe、議題（S8 延伸分析）
 
+> **2026-12-17 更新**：S6 資料更新（最終模型 `ours_context`，字詞權重與修飾詞）後的新數字在 [s6_refresh_2026-12-17.md](s6_refresh_2026-12-17.md)；本文保留 12/6、12/7 的原型數字作對照，結論不變。
+
 彥勳，2026-12-07。程式：`steps/s8_analysis/yanxun/lean_analysis.py`；輸出：`output/s8/yanxun/lean/`（S6 模型預測）、
 `output/s8/yanxun/lean_llm/`（S4 LLM 標籤對照）。決策：D-029。
 

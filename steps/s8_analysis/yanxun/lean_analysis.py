@@ -157,6 +157,26 @@ def read_jsonl(path, fields):
     return out
 
 
+def top_k(P, S, cut, max_frames):
+    """每篇只留超過門檻最多的前 max_frames 個（分數減門檻）。"""
+    if not max_frames:
+        return P.astype(np.int8)
+    margin = np.where(P == 1, S - cut[None, :], -np.inf)
+    rank = np.argsort(np.argsort(-margin, axis=1), axis=1)
+    return ((P == 1) & (rank < max_frames)).astype(np.int8)
+
+
+def load_scope(root, s6, scope, max_frames=None):
+    """s6_source（2026-12-17）：回傳 meta、P（每篇最多 max_frames 個）與模型的 essence（換成 s5_axes_v1 的 1,023 欄）。"""
+    from steps.s8_analysis.yanxun import s6_source
+    F = s6_source.load(root, s6, scope)
+    m = F.model
+    n_axes = len(pd.read_csv(Path(root) / "s5/s5_axes_v1.csv", encoding="utf-8-sig"))
+    E = np.zeros((len(FRAMES), n_axes))
+    E[:, m.cols] = m.E
+    return F.meta, top_k(F.P, F.S, m.cut, max_frames), E, F.source
+
+
 def load(root, frames="model", pred_file=None, model="pooled", rows_path=None, max_frames=None):
     """回傳 meta（article_id、outlet、month、row、topic）與 P（篇數 x 14，0/1）。"""
     rows = pd.read_csv(rows_path or _find(root, "s5/s5_score_rows_v1.csv", "news/s5/s5_score_rows_v1.csv"),
@@ -425,6 +445,10 @@ def main(argv=None):
     ap.add_argument("--pred-file", help="S6 正式預測檔（csv 或 jsonl）：article_id 加 pred_frames（框架名稱的清單）"
                                         "或 14 個框架欄（0/1）；有給就不讀模型的 train_scores")
     ap.add_argument("--rows", help="s5_score_rows 檔（預設在 <root>/s5/ 找）")
+    ap.add_argument("--scope", choices=["heldout", "full", "prototype", "legacy"], default="heldout",
+                    help="框架判斷來源（s6_source.py）：heldout S6 交付的 valid+test（預設）、full ours 全期、"
+                         "prototype 12/6 原型；legacy 照舊讀 <root>/s6/models/<--model>.npz 或 --pred-file")
+    ap.add_argument("--s6", default="output/s6_no_topic", help="S6 資料夾（--scope 用）")
     ap.add_argument("--bias", help="s5_bias 分數矩陣（預設在 <root>/s5/ 找）；給 none 不跑 microframe")
     ap.add_argument("--periods", default="all,2026", help="逗號分隔：all（全部）或年份，例如 2026")
     ap.add_argument("--max-frames", type=int, default=3,
@@ -439,7 +463,11 @@ def main(argv=None):
 
     lean = lean_table()
     lean.to_csv(out / "lean_labels.csv", index=False, encoding="utf-8-sig")
-    meta, P = load(root, a.frames, a.pred_file, a.model, a.rows, a.max_frames)
+    E_scope, src = None, None
+    if a.frames == "model" and a.scope != "legacy" and not a.pred_file:
+        meta, P, E_scope, src = load_scope(root, a.s6, a.scope, a.max_frames)
+    else:
+        meta, P = load(root, a.frames, a.pred_file, a.model, a.rows, a.max_frames)
     print("每篇框架數分布：", dict(zip(*np.unique(P.sum(axis=1), return_counts=True))))
     if a.split:
         keep = meta["split"].isin(a.split.split(",")).to_numpy()
@@ -456,14 +484,17 @@ def main(argv=None):
             ss += (X ** 2).sum(axis=0)
         mu = s / len(rows)
         sd = np.sqrt(np.maximum(ss / len(rows) - mu ** 2, 1e-18))
-        try:
-            E = np.load(_find(root, f"s6/models/{a.model}.npz", f"news/s6/models/{a.model}.npz"))["essence"]
-        except FileNotFoundError:
-            print("找不到模型的 essence，略過同框架內的軸")
+        if E_scope is not None:
+            E = E_scope
+        else:
+            try:
+                E = np.load(_find(root, f"s6/models/{a.model}.npz", f"news/s6/models/{a.model}.npz"))["essence"]
+            except FileNotFoundError:
+                print("找不到模型的 essence，略過同框架內的軸")
 
     summary = {"label_source": "square.news/methodology（台大動態民意調查平台，2026-10-19–20，有效樣本 1,005）",
                "cutoffs": "score < -0.3 偏藍；-0.3..+0.3 中間；> +0.3 偏綠",
-               "frames_source": a.pred_file or (f"S6 {a.model} out-of-fold" if a.frames == "model" else "S4 LLM frames_all"),
+               "frames_source": src or a.pred_file or (f"S6 {a.model} out-of-fold" if a.frames == "model" else "S4 LLM frames_all"),
                "split": a.split or "all", "max_frames": a.max_frames, "periods": {}}
     allD = []
     for per in a.periods.split(","):

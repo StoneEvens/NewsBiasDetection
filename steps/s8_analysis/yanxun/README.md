@@ -5,7 +5,10 @@
 | 負責人 | 彥勳（S8 統籌） |
 | 輸入 | `output/` 的 2026-12-03 共用資料包、`output/s6/`（S6 原型：pooled 與 cook_coders 模型）、`output/e5/` |
 | 輸出 | `output/s8/yanxun/` |
-| 說明與結果 | `docs/evaluation/logic_chain.md` |
+| 說明與結果 | `docs/evaluation/logic_chain.md`；S6 更新後的新數字 `docs/evaluation/s6_refresh_2026-12-17.md` |
+
+框架判斷從哪來由 `s6_source.py` 決定（2026-12-17）：`--scope heldout`（預設，S6 交付的 valid + test 判斷，`--s6 output/s6_no_topic`）、
+`--scope full`（`ours` 全期）、`--scope prototype --s6 output/s6-deprecated`（12/6 原型）。
 
 ```bash
 python -m steps.s8_analysis.yanxun.chain_eval          # 幾秒；不需要分數矩陣

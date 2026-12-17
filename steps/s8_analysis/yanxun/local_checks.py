@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from common.frames import FRAME_NAMES
-from steps.s8_analysis.yanxun.chain_eval import predictions
+from steps.s8_analysis.yanxun import s6_source
 
 FRAMES = sorted(FRAME_NAMES)
 
@@ -145,14 +145,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default="output")
     ap.add_argument("--out")
+    s6_source.add_args(ap)
     a = ap.parse_args(argv)
     root = Path(a.root)
     out = Path(a.out) if a.out else root / "s8" / "yanxun"
     out.mkdir(parents=True, exist_ok=True)
     save = lambda df, n: df.round(4).to_csv(out / n, index=False, encoding="utf-8-sig")  # noqa: E731
 
-    meta, P, L = predictions(root)
-    S = np.load(root / "s6/models/pooled.npz")["train_scores"][337:]
+    F = s6_source.load(root, a.s6, a.scope)
+    meta, P, L, S = F.meta, F.P, F.L, F.S
     s2 = read_s2(root, meta["article_id"])
     meta = meta.merge(s2, on="article_id", how="left")
     print(f"S2 對到 {meta['n_chars'].notna().sum()} / {len(meta)} 篇")
@@ -163,7 +164,7 @@ def main(argv=None):
     save(Ldf, "l_length.csv")
     Mdf = topic_words_news(root, meta, L)
     save(Mdf, "m_topic_words_news.csv")
-    summary = {"reprint_pairs": n_pairs, "reprints": Kdf.round(4).to_dict(orient="records"),
+    summary = {"source": F.source, "articles": int(len(meta)), "reprint_pairs": n_pairs, "reprints": Kdf.round(4).to_dict(orient="records"),
                "length_frames_per_article": Ldf[["group", "frames_per_article_model", "frames_per_article_llm"]]
                .round(3).to_dict(orient="records"),
                "topic_words_news_corr_median": float(Mdf["corr_d_within"].median()),

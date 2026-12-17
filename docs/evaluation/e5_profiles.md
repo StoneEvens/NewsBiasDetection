@@ -1,5 +1,7 @@
 # E5 框架樣貌的信度與區辨效度（原型，2026-12-06）
 
+> **2026-12-17 更新**：S6 資料更新（最終模型 `ours_context`，字詞權重與修飾詞）後的新數字在 [s6_refresh_2026-12-17.md](s6_refresh_2026-12-17.md)；本文保留 12/6、12/7 的原型數字作對照，結論不變。
+
 紀錄者：彥勳（Claude 協助）。程式：`steps/s7_eval/e5_checks.py`（計算）、`steps/s7_eval/e5_io.py`（讀資料與命令列）；測試：`steps/s7_eval/test_e5_native.py`、`tests/test_e5_matches_s6.py`。工作紀錄：`worklog/2026-12/2026-12-06_all_彥勳_e5-prototype.md`。
 這份是原型結果，評估對象是 `output/s6/` 的 S6 原型（Plan D 之前）。正式 E5 要用 Plan D 資料重跑，並由建幃接進 `NODES["E5"]`。
 
