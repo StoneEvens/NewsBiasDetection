@@ -17,3 +17,4 @@ httpx>=0.27                # FastAPI's test client
 
 # The news collector (tools/news_collection/); S1 imports its code to pick the sample
 -r tools/news_collection/requirements.txt
+matplotlib>=3.8  # S8 圖表（lean_figures）
