@@ -1,5 +1,7 @@
 # 方法文件第 1 章的缺口檢驗（2026-12-06）
 
+> **2026-12-17 更新**：S6 資料更新（最終模型 `ours_context`，字詞權重與修飾詞）後的新數字在 [s6_refresh_2026-12-17.md](s6_refresh_2026-12-17.md)；本文保留 12/6、12/7 的原型數字作對照，結論不變。
+
 紀錄者：彥勳（Claude 協助）。程式：`steps/s8_analysis/yanxun/gap_checks.py`（不需要大檔案）、`steps/s8_analysis/yanxun/local_checks.py`（需要 `s2_articles_v2.jsonl` 與 `s5_bias_v1.npy`）。結果檔：`output/s8/yanxun/`。前一份：`docs/evaluation/logic_chain.md`。
 
 ## 0. 範圍與共同設定

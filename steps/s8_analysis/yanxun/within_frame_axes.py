@@ -8,12 +8,12 @@
     python -m steps.s8_analysis.yanxun.within_frame_axes
 
 做法
-    1. 預測框架：pooled 模型的 out-of-fold 分數大於門檻（與 chain_eval.py 相同）。
+    1. 框架判斷：與 chain_eval.py 相同（s6_source.py，--scope、--s6）。
     2. 每個「議題 x 框架」格子（議題只用兩模型一致的 CAP 主題，取最大的幾個議題），只看被判為該框架的文章，
        且只比較該格子裡至少 min_outlet 篇的媒體。
     3. 只看這個框架 |essence| 最大的 n_axes 條軸（與 S6 frame_essence_top20 同一排序；--ranking contribution
        改用貢獻 essence x 權重，見 chain_eval.py），標準化方式與模型相同
-       （pooled 的 mu、sd）。每條軸算媒體之間的 eta 平方（媒體間變異占總變異的比例），
+       （模型的 mu、sd）。每條軸算媒體之間的 eta 平方（媒體間變異占總變異的比例），
        並記下平均最高與最低的媒體與兩者的差（標準差單位）。
     4. 對照組：同一格子裡把媒體標籤隨機打亂，算同樣的 eta 平方最大值（重複 n_perm 次取平均），
        看實際的媒體差異是否大於隨機。
@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from common.frames import FRAME_NAMES
+from steps.s8_analysis.yanxun import s6_source
 
 FRAMES = sorted(FRAME_NAMES)
 COOK_N = 337
@@ -58,37 +59,24 @@ def main(argv=None):
                     help="選軸的排序：|essence|（預設，與框架樣貌表一致）或貢獻 essence x 權重")
     ap.add_argument("--min-outlet", type=int, default=50, help="格子裡一家媒體至少幾篇才比較")
     ap.add_argument("--n-perm", type=int, default=20)
+    ap.add_argument("--exclude", default="", help="排除的媒體，逗號分隔（例如 cna）")
+    s6_source.add_args(ap)
     a = ap.parse_args(argv)
     root = Path(a.root)
     out = Path(a.out) if a.out else root / "s8" / "yanxun"
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(42)
 
-    z = np.load(root / "s6/models/pooled.npz")
-    S, cut, E, W, mu, sd = (z["train_scores"][COOK_N:], z["cutoff"], z["essence"], z["weights"], z["mu"], z["sd"])
-    P = S >= cut[None, :]
-    rows = pd.read_csv(root / "s5/s5_score_rows_v1.csv", encoding="utf-8-sig")
+    F = s6_source.load(root, a.s6, a.scope)
+    m = F.model
+    meta, P, E, W, mu, sd = F.meta, F.P.astype(bool), m.E, m.W, m.mu, m.sd
+    if a.exclude:
+        keep = ~meta["outlet"].isin(a.exclude.split(",")).to_numpy()
+        meta, P = meta[keep].reset_index(drop=True), P[keep]
     axes = pd.read_csv(root / "s5/s5_axes_v1.csv", encoding="utf-8-sig")
-    labelled = set()
-    with open(root / "s4/s4_frames_llm_v2.jsonl", encoding="utf-8") as fh:
-        for line in fh:
-            r = json.loads(line)
-            if r.get("frames_all") is not None:
-                labelled.add(r["article_id"])
-    meta = rows[rows["article_id"].isin(labelled)].reset_index(drop=True)
-    if len(meta) != len(S):
-        raise RuntimeError(f"文章數對不上：{len(meta)} 對 {len(S)}")
-    top = {}
-    with open(root / "s3/s3_topics_v1.jsonl", encoding="utf-8") as fh:
-        for line in fh:
-            r = json.loads(line)
-            top[r["article_id"]] = r.get("cap_label") if r.get("cap_code") is not None else None
-    meta["topic"] = meta["article_id"].map(top)
     topics = [t for t in meta["topic"].value_counts().index if t != "無政策議題／其他"][: a.topics]
 
     B = np.load(root / "s5/s5_bias_v1.npy", mmap_mode="r")
-    if B.shape[1] != len(mu):
-        raise RuntimeError("分數矩陣的軸數與 pooled 模型不同")
     C = np.abs(E) if a.ranking == "essence" else E * W
     axis_rows, cell_rows = [], []
     for t in topics:
@@ -105,20 +93,21 @@ def main(argv=None):
             sel = sel[np.isin(outlets, ok)]
             outlets = meta["outlet"].to_numpy()[sel]
             cols = np.argsort(-C[k])[: a.n_axes]
-            X = (np.asarray(B[meta["row"].to_numpy()[sel]][:, cols], dtype=np.float64) - mu[cols]) / sd[cols]
+            X = (np.asarray(B[meta["row"].to_numpy()[sel]][:, m.cols[cols]], dtype=np.float64) - mu[cols]) / sd[cols]
             e2 = eta2(X, outlets)
             perm = np.mean([eta2(X, rng.permutation(outlets)).max() for _ in range(a.n_perm)])
             means = pd.DataFrame(X).groupby(outlets).mean()
             for i, j in enumerate(cols):
                 hi, lo = means[i].idxmax(), means[i].idxmin()
-                axis_rows.append({"topic": t, "frame": f, "axis_id": axes.at[j, "axis_id"],
-                                  "frame_pole": axes.at[j, "pole_pos"] if E[k, j] > 0 else axes.at[j, "pole_neg"],
+                aj = m.cols[j]
+                axis_rows.append({"topic": t, "frame": f, "axis_id": axes.at[aj, "axis_id"],
+                                  "frame_pole": axes.at[aj, "pole_pos"] if E[k, j] > 0 else axes.at[aj, "pole_neg"],
                                   "eta2": e2[i], "highest_outlet": hi, "lowest_outlet": lo,
                                   "gap_sd": means[i].max() - means[i].min(), "articles": len(sel)})
             b = int(np.argmax(e2))
             cell_rows.append({"topic": t, "frame": f, "articles": len(sel), "outlets": len(ok),
                               "max_eta2": e2.max(), "perm_max_eta2": perm, "ratio_to_perm": e2.max() / perm,
-                              "top_axis": axes.at[cols[b], "axis_id"],
+                              "top_axis": axes.at[m.cols[cols[b]], "axis_id"],
                               "highest_outlet": means[b].idxmax(), "lowest_outlet": means[b].idxmin(),
                               "gap_sd": means[b].max() - means[b].min()})
         print(f"{t}：完成")

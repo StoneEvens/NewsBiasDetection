@@ -1,5 +1,7 @@
 # 報告論證鏈的評估（2026-12-06）
 
+> **2026-12-17 更新**：S6 資料更新（最終模型 `ours_context`，字詞權重與修飾詞）後的新數字在 [s6_refresh_2026-12-17.md](s6_refresh_2026-12-17.md)；本文保留 12/6、12/7 的原型數字作對照，結論不變。
+
 紀錄者：彥勳（Claude 協助）。程式：`steps/s8_analysis/yanxun/`。結果檔：`output/s8/yanxun/`。工作紀錄：`worklog/2026-12/2026-12-06_s8_彥勳_logic-chain.md`。
 
 這份檢查期末報告的論證能不能從頭接到尾、結果能不能用。評估對象是 `output/s6/` 的 S6 原型（Cook 337 篇加我們的 185,252 篇、`essence: today`、1,023 軸、`pooled` 與 `cook_coders` 兩個模型），不是 Plan D 的正式版本。E6（測試集表現、文章層級可解釋性）由建幃負責，這裡只引用 S6 既有的 `evaluation.csv`，不另外計算。

@@ -4,7 +4,7 @@
 
     python -m steps.s8_analysis.yanxun.gap_checks
 
-不需要分數矩陣，幾秒到一兩分鐘。預測框架與 chain_eval.py 相同：pooled 模型的 out-of-fold 分數大於 S6 的門檻。
+不需要分數矩陣（--scope full 除外），幾秒到一兩分鐘。框架判斷與 chain_eval.py 相同（s6_source.py，--scope、--s6）。
 結果寫到 output/s8/yanxun/：
 
     f_topic_diversity.csv       RQ3：各議題、各「議題 x 媒體」的框架多元性
@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from common.frames import FRAME_NAMES
-from steps.s8_analysis.yanxun.chain_eval import predictions
+from steps.s8_analysis.yanxun import s6_source
 
 FRAMES = sorted(FRAME_NAMES)
 K = len(FRAMES)
@@ -172,10 +172,10 @@ def no_frame(meta, P, L):
 
 
 # ---------------------------------------------------- J. 框架樣貌有多少來自主題 ----
-def topic_words_cook(root):
+def topic_words_cook(cook_s6):
     """S6 的 frame_profiles.csv（Cook 文章、人工標籤）有每個框架每條軸的整體差 d 與主題內差 within_topic_d。
     每個框架：兩者在全部軸上的相關（高 = 樣貌不靠主題）、主題內差的大小占整體差的比例（向量長度比）。"""
-    p = pd.read_csv(root / "s6/frame_profiles.csv", encoding="utf-8-sig")
+    p = pd.read_csv(Path(cook_s6) / "frame_profiles.csv", encoding="utf-8-sig")
     p = p[(p["score"] == "bias") & p["within_topic_d"].notna()]
     rows = []
     for f, g in p.groupby("frame"):
@@ -193,15 +193,15 @@ def main(argv=None):
     ap.add_argument("--root", default="output")
     ap.add_argument("--out")
     ap.add_argument("--boot", type=int, default=200)
+    s6_source.add_args(ap)
     a = ap.parse_args(argv)
     root = Path(a.root)
     out = Path(a.out) if a.out else root / "s8" / "yanxun"
     out.mkdir(parents=True, exist_ok=True)
     save = lambda df, n: df.round(4).to_csv(out / n, index=False, encoding="utf-8-sig")  # noqa: E731
 
-    meta, P, L = predictions(root)
-    z = np.load(root / "s6/models/pooled.npz")
-    S, cut = z["train_scores"][337:], z["cutoff"]
+    F = s6_source.load(root, a.s6, a.scope)
+    meta, P, L, S, cut = F.meta, F.P, F.L, F.S, F.model.cut
 
     F1 = topic_diversity(meta, P)
     save(F1, "f_topic_diversity.csv")
@@ -216,12 +216,13 @@ def main(argv=None):
     save(H, "h_frame_sources.csv")
     I = no_frame(meta, P, L)
     save(I, "i_no_frame.csv")
-    J = topic_words_cook(root)
+    J = topic_words_cook(a.cook_s6)
     save(J, "j_topic_words_cook.csv")
 
     allrow = F1[F1["outlet"] == "ALL"]
     big = G1[G1["diff_pp"].abs() >= 2]
     summary = {
+        "source": F.source, "articles": int(len(meta)),
         "topics_effective_frames": dict(zip(allrow["topic"], allrow["effective_frames"].round(2))),
         "bootstrap_cells_abs_ge_2pp": int(len(big)), "bootstrap_those_excluding_zero": int(big["excludes_zero"].sum()),
         "threshold_min_corr": float(G2["corr_with_original"].min()),

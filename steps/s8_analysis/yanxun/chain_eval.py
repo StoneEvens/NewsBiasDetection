@@ -1,8 +1,11 @@
 """報告論證鏈的評估（彥勳，2026-12-06）。說明與結果：docs/evaluation/logic_chain.md。
 
-在 repo 根目錄執行（output/ 放 2026-12-03 共用資料包與 output/s6 的 S6 原型）：
+在 repo 根目錄執行（output/ 放 2026-12-03 共用資料包；S6 資料夾見 s6_source.py）：
 
-    python -m steps.s8_analysis.yanxun.chain_eval
+    python -m steps.s8_analysis.yanxun.chain_eval                       # S6 交付的 valid+test 判斷（ours_context）
+    python -m steps.s8_analysis.yanxun.chain_eval --scope full          # ours 全期 185,252 篇
+    python -m steps.s8_analysis.yanxun.chain_eval --scope prototype --s6 output/s6-deprecated \
+        --e5-news news_all_today_all_full --out output/s8/yanxun/prototype   # 12/6 的原型（新舊對照）
 
 只讀檔案，不 import 其他步驟的程式。E6（測試集表現、文章層級可解釋性）由建幃負責，這裡只引用 S6 既有的
 evaluation.csv，不另算。結果寫到 output/s8/yanxun/：
@@ -28,6 +31,7 @@ import numpy as np
 import pandas as pd
 
 from common.frames import FRAME_NAMES
+from steps.s8_analysis.yanxun import s6_source
 
 FRAMES = sorted(FRAME_NAMES)        # S6 的欄順序
 COOK_N = 337                       # pooled 模型的前 337 列是 Cook，之後是我們的文章（S6 原型）
@@ -55,9 +59,9 @@ def labels_credibility(root):
 
 
 # ------------------------------------------------------------------ 環節 4：框架樣貌 ----
-def profiles(root):
+def profiles(root, news_dir="news_train_today_B"):
     out = []
-    for name, label in (("cook_all_today", "cook（人工）"), ("news_all_today_all_full", "news（LLM 標籤）")):
+    for name, label in (("cook_all_today", "cook（人工）"), (news_dir, "news（LLM 標籤）")):
         d = root / "e5" / name
         if not (d / "e5_frames.csv").exists():
             continue
@@ -69,36 +73,42 @@ def profiles(root):
 
 
 # ---------------------------------------------------------- 環節 5：框架層級可解釋性 ----
-def frame_axes(root, top=5):
+def models(root, cook_s6, news_model):
+    """（標籤說明, s6_source.Model）：Cook 人工標籤的 cook_coders（只在原型資料夾）與 news 的模型。"""
+    cook = Path(cook_s6) / "models/cook_coders.npz"
+    out = [("cook（人工）", s6_source.load_model(cook, root))] if cook.exists() else []
+    return out + [("news（LLM 標籤）", news_model)]
+
+
+def frame_axes(root, mods, top=5):
     axes = pd.read_csv(root / "s5/s5_axes_v1.csv", encoding="utf-8-sig")
     rows = []
-    for model, label in (("cook_coders", "cook（人工）"), ("pooled", "news（LLM 標籤）")):
-        z = np.load(root / "s6/models" / f"{model}.npz")
-        E, W = z["essence"], z["weights"]
+    for label, m in mods:
+        E, W = m.E, m.W
         C = E * W                     # 每條軸對平均分數差的貢獻；加總 = E . W
         for k, f in enumerate(FRAMES):
             for method, order in (("essence", np.argsort(-np.abs(E[k]))), ("contribution", np.argsort(-C[k]))):
                 for rank, j in enumerate(order[:top], 1):
-                    pole = axes.at[j, "pole_pos"] if E[k, j] > 0 else axes.at[j, "pole_neg"]
-                    rows.append({"frame": f, "labels": label, "ranking": method, "rank": rank,
-                                 "axis_id": axes.at[j, "axis_id"], "toward": pole, "essence": _r(E[k, j], 3),
+                    a = m.cols[j]
+                    pole = axes.at[a, "pole_pos"] if E[k, j] > 0 else axes.at[a, "pole_neg"]
+                    rows.append({"frame": f, "labels": label, "model": m.name, "ranking": method, "rank": rank,
+                                 "axis_id": axes.at[a, "axis_id"], "toward": pole, "essence": _r(E[k, j], 3),
                                  "weight": _r(W[k, j], 3), "contribution_share": _r(C[k, j] / C[k].sum(), 4)})
     return pd.DataFrame(rows)
 
 
-def essence_vs_weights(root, top=20):
+def essence_vs_weights(mods, top=20):
     """essence 描述框架、權重（essence 乘共變異數反矩陣）才是判斷依據；兩者前 top 條軸重疊多少、方向是否一致。"""
     rows = []
-    for model, label in (("cook_coders", "cook（人工）"), ("pooled", "news（LLM 標籤）")):
-        z = np.load(root / "s6/models" / f"{model}.npz")
-        E, W = z["essence"], z["weights"]
+    for label, m in mods:
+        E, W = m.E, m.W
         C = E * W
         for k, f in enumerate(FRAMES):
             te, tw = np.argsort(-np.abs(E[k]))[:top], np.argsort(-np.abs(W[k]))[:top]
             pos = np.sort(C[k][C[k] > 0])[::-1]
             rk_e = pd.Series(E[k]).rank().values
             rk_w = pd.Series(W[k]).rank().values
-            rows.append({"frame": f, "labels": label,
+            rows.append({"frame": f, "labels": label, "model": m.name,
                          f"top{top}_overlap": len(set(te) & set(tw)),
                          "spearman_all_axes": _r(np.corrcoef(rk_e, rk_w)[0, 1], 3),
                          f"weight_sign_flipped_in_essence_top{top}": int((np.sign(E[k, te]) != np.sign(W[k, te])).sum()),
@@ -109,28 +119,10 @@ def essence_vs_weights(root, top=20):
 
 
 # ------------------------------------------------------------------ 環節 6：應用 ----
-def predictions(root):
-    """S6 原型 pooled 模型對我們文章的 out-of-fold 分數與門檻 -> 預測框架；同列的 LLM 標籤與文章資訊。"""
-    z = np.load(root / "s6/models/pooled.npz")
-    S, L, cut = z["train_scores"][COOK_N:], z["train_labels"][COOK_N:], z["cutoff"]
-    rows = pd.read_csv(root / "s5/s5_score_rows_v1.csv", encoding="utf-8-sig")
-    labelled = set()
-    with open(root / "s4/s4_frames_llm_v2.jsonl", encoding="utf-8") as fh:
-        for line in fh:
-            r = json.loads(line)
-            if r.get("frames_all") is not None:
-                labelled.add(r["article_id"])
-    meta = rows[rows["article_id"].isin(labelled)].reset_index(drop=True)
-    if len(meta) != len(S):
-        raise RuntimeError(f"文章數對不上：score_rows 有標籤 {len(meta)}，pooled {len(S)}")
-    P = (S >= cut[None, :]).astype(int)
-    top = {}
-    with open(root / "s3/s3_topics_v1.jsonl", encoding="utf-8") as fh:
-        for line in fh:
-            r = json.loads(line)
-            top[r["article_id"]] = r.get("cap_label") if r.get("cap_code") is not None else None
-    meta["topic"] = meta["article_id"].map(top)           # 只用兩模型一致的主題（cap_code 非空）
-    return meta, P, L
+def predictions(root, s6=s6_source.DEFAULT_S6, scope="heldout"):
+    """框架判斷（見 s6_source.py）與同列的 LLM 標籤、文章資訊。"""
+    F = s6_source.load(root, s6, scope)
+    return F.meta, F.P, F.L
 
 
 def outlet_frames(meta, P, L):
@@ -183,8 +175,10 @@ def outlet_topic_frames(meta, P, topics, min_cell=100):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default="output", help="資料包資料夾（扁平結構，含 s6、e5）")
+    ap.add_argument("--root", default="output", help="資料包資料夾（扁平結構，含 e5）")
     ap.add_argument("--out", help="輸出資料夾，預設 <root>/s8/yanxun")
+    ap.add_argument("--e5-news", default="news_train_today_B", help="output/e5/ 底下 news 的 E5 結果資料夾")
+    s6_source.add_args(ap)
     a = ap.parse_args(argv)
     root = Path(a.root)
     out = Path(a.out) if a.out else root / "s8" / "yanxun"
@@ -193,13 +187,15 @@ def main(argv=None):
 
     A = labels_credibility(root)
     save(A, "a_labels.csv")
-    B = profiles(root)
+    B = profiles(root, a.e5_news)
     save(B, "b_profiles.csv")
-    C1, C2 = frame_axes(root), essence_vs_weights(root)
+    F = s6_source.load(root, a.s6, a.scope)
+    meta, P, L = F.meta, F.P, F.L
+    mods = models(root, a.cook_s6, F.model)
+    C1, C2 = frame_axes(root, mods), essence_vs_weights(mods)
     save(C1, "c_frame_axes.csv")
     save(C2, "c_essence_vs_weights.csv")
 
-    meta, P, L = predictions(root)
     D1 = outlet_frames(meta, P, L)
     save(D1, "d_outlet_frames.csv")
     D2, n_topic, topics = topic_adjusted(meta, P)
@@ -210,6 +206,9 @@ def main(argv=None):
 
     big = D1[D1["outlet"] != "ctinews"]
     summary = {
+        "source": F.source, "scope": F.scope, "model": F.model.name,
+        "months": [str(meta["month"].min()), str(meta["month"].max())],
+        "articles_per_outlet": meta["outlet"].value_counts().to_dict(),
         "labels_test_ALL": A[A["frame"] == "ALL"].iloc[0].to_dict(),
         "essence_vs_weights_median_overlap": C2.groupby("labels")["top20_overlap"].median().to_dict(),
         "essence_vs_weights_median_spearman": C2.groupby("labels")["spearman_all_axes"].median().to_dict(),
